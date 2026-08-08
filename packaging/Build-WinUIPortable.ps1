@@ -92,7 +92,6 @@ try {
         throw 'Portable instructions file was not found.'
     }
     Copy-Item -LiteralPath $instructions.FullName -Destination $stagingRoot
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'THIRD_PARTY_NOTICES.md') -Destination $stagingRoot
     New-Item -ItemType Directory -Path (Join-Path $stagingRoot 'Backups') | Out-Null
 
     $destinationParent = Split-Path -Parent $destination
