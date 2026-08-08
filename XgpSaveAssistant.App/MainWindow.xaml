@@ -136,7 +136,7 @@
 
             <Border Grid.Column="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
 
-            <Grid Grid.Column="2">
+            <Grid Grid.Column="2" x:Name="RightPane">
                 <Grid x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <StackPanel HorizontalAlignment="Center" Spacing="12">
                         <Border Width="72" Height="72" CornerRadius="18" Background="{StaticResource BrandSoftBrush}">

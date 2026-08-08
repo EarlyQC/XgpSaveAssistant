@@ -489,7 +489,7 @@ public sealed partial class MainWindow : Window
 
 	private void ReplaceArea_DragOver(object sender, DragEventArgs e)
 	{
-		var canAccept = IsInsideActiveReplaceArea(e) && !_busy && _context != null && _supportsBatch &&
+		var canAccept = IsInsideActiveReplacePane(e) && !_busy && _context != null && _supportsBatch &&
 			e.DataView.Contains(StandardDataFormats.StorageItems);
 		e.AcceptedOperation = canAccept ? DataPackageOperation.Copy : DataPackageOperation.None;
 		if (canAccept)
@@ -505,7 +505,7 @@ public sealed partial class MainWindow : Window
 	private async void ReplaceArea_Drop(object sender, DragEventArgs e)
 	{
 		e.Handled = true;
-		if (!IsInsideActiveReplaceArea(e) || _busy || _context == null || !_supportsBatch) return;
+		if (!IsInsideActiveReplacePane(e) || _busy || _context == null || !_supportsBatch) return;
 
 		try
 		{
@@ -1205,9 +1205,13 @@ public sealed partial class MainWindow : Window
 		public bool IsConfigured => Game is not UnregisteredGameInfo;
 		public ReplacementHistory? LastReplacement { get; private set; }
 		public string? CurrentStructureFingerprint { get; private set; }
-		public bool IsLocallyVerified => LastReplacement?.VerifiedAtUtc.HasValue == true &&
-			(CurrentStructureFingerprint == null || LastReplacement.IsVerifiedFor(CurrentStructureFingerprint));
-		public bool HasPendingVerification => LastReplacement != null && !IsLocallyVerified;
+		public bool IsLocallyVerified => GameVerificationPolicy.IsReplacementVerified(
+			LastReplacement,
+			CurrentStructureFingerprint);
+		public bool HasPendingVerification => GameVerificationPolicy.HasPendingVerification(
+			Game,
+			LastReplacement,
+			CurrentStructureFingerprint);
 		public string Name => Game.Name;
 		public string Package => Game.Package ?? string.Empty;
 		public string SummaryStatusLabel
@@ -1304,14 +1308,13 @@ public sealed partial class MainWindow : Window
 		}
 	}
 
-	private bool IsInsideActiveReplaceArea(DragEventArgs e)
+	private bool IsInsideActiveReplacePane(DragEventArgs e)
 	{
 		if (!ReferenceEquals(WorkspaceTabs.SelectedItem, ReplaceTab) ||
-			ReplaceArea.ActualWidth <= 0 || ReplaceArea.ActualHeight <= 0)
+			RightPane.ActualWidth <= 0)
 			return false;
-		var position = e.GetPosition(ReplaceArea);
-		return position.X >= 0 && position.Y >= 0 &&
-			position.X <= ReplaceArea.ActualWidth && position.Y <= ReplaceArea.ActualHeight;
+		var position = e.GetPosition(RightPane);
+		return position.X >= 0 && position.X <= RightPane.ActualWidth;
 	}
 
 	private sealed record UserItem(UserContainerFolder Location, string Label);
