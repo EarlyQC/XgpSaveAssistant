@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>XgpSaveAssistant.LegacyClient</AssemblyName>
+    <RootNamespace>XgpSaveAssistant.LegacyClient</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XgpSaveAssistant.Core\XgpSaveAssistant.Core.csproj" />
+  </ItemGroup>
+</Project>

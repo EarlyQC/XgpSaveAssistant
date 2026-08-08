@@ -1,0 +1,1073 @@
+{
+  "schema_version": 2,
+  "games": [
+    /* 1c1f*/
+    /* 1 container, 1 file.*/
+    /* Each container contains only one file which name will be the name of the container.*/
+    {
+      "name": "Atomic Heart",
+      "names": {
+        "zh-CN": "原子之心",
+        "en-US": "Atomic Heart"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "FocusHomeInteractiveSA.579645D26CFD_4hny5m903y3g0",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Little Nightmares III",
+      "names": {
+        "zh-CN": "小小梦魇3",
+        "en-US": "Little Nightmares III"
+      },
+      "support_status": "verified",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "NAMCOBANDAIGamesInc.LittleNightmares3_gdy2aq6ez762w",
+      "handler": "1c1f",
+      "source": "wgs",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "The Callisto Protocol",
+      "names": {
+        "zh-CN": "木卫四协议",
+        "en-US": "The Callisto Protocol"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "PUBGCorp.TheCallistoProtocolXB1_gsxfe54jwf950",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Celeste",
+      "names": {
+        "zh-CN": "蔚蓝",
+        "en-US": "Celeste"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "MattMakesGamesInc.Celeste_79daxvg0dq3v6",
+      "handler": "1c1f"
+    },
+    {
+      "name": "Final Fantasy XV",
+      "names": {
+        "zh-CN": "最终幻想 XV",
+        "en-US": "Final Fantasy XV"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "39EA002F.FINALFANTASYXVforPC_n746a19ndrrjg",
+      "handler": "1c1f"
+    },
+    {
+      "name": "Fuga: Melodies of Steel 2",
+      "names": {
+        "zh-CN": "战场的赋格曲2",
+        "en-US": "Fuga: Melodies of Steel 2"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "CyberConnect2Co.Ltd.FugaMelodiesofSteel2_zpv0gf6t8hz5r",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "High on Life",
+      "names": {
+        "zh-CN": "高能人生",
+        "en-US": "High on Life"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "2637SquanchGamesInc.HighonLife_mh7dg3tfmz2cj",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Hi-Fi RUSH",
+      "names": {
+        "zh-CN": "完美音浪",
+        "en-US": "Hi-Fi RUSH"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "BethesdaSoftworks.Hibiki_3275kfvn8vcwc",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Indiana Jones and the Great Circle",
+      "names": {
+        "zh-CN": "夺宝奇兵：古老之圈",
+        "en-US": "Indiana Jones and the Great Circle"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "BethesdaSoftworks.ProjectRelic_3275kfvn8vcwc",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Lords of the Fallen",
+      "names": {
+        "zh-CN": "堕落之主",
+        "en-US": "Lords of the Fallen"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "CIGamesS.A.LordsoftheFallen-PC_9609msxhzdsvj",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Manor Lords",
+      "names": {
+        "zh-CN": "庄园领主",
+        "en-US": "Manor Lords"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "HoodedHorse.ManorLords_znaey1dw2bdpr",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Remnant 2",
+      "names": {
+        "zh-CN": "遗迹2",
+        "en-US": "Remnant 2"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "PerfectWorldEntertainment.GFREMP2_jrajkyc4tsa6w",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Railroads Online",
+      "names": {
+        "zh-CN": "铁路在线",
+        "en-US": "Railroads Online"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "astragonSoftwareGmbH.RailroadsOnline_gq6wh0enzmg8j",
+      "handler": "1c1f"
+    },
+    {
+      "name": "Solar Ash",
+      "names": {
+        "zh-CN": "太阳灰国",
+        "en-US": "Solar Ash"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "AnnapurnaInteractive.SolarAsh_c96c51jf6wkvm",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Yakuza 0",
+      "names": {
+        "zh-CN": "如龙 0",
+        "en-US": "Yakuza 0"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "SEGAofAmericaInc.Yakuza0PC_s751p9cej88mt",
+      "handler": "1c1f"
+    }
+    /* 1cnf*/
+    /* 1 container, n files*/
+    /* One container contains all save files.*/,
+    {
+      "name": "Chained Echoes",
+      "names": {
+        "zh-CN": "宿命残响",
+        "en-US": "Chained Echoes"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "DECK13.ChainedEchoesRelease_rn1dn9jh54zft",
+      "handler": "1cnf"
+    },
+    {
+      "name": "Chants of Sennaar",
+      "names": {
+        "zh-CN": "巴别塔圣歌",
+        "en-US": "Chants of Sennaar"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "FocusHomeInteractiveSA.ChantsofSennaar-Windows_4hny5m903y3g0",
+      "handler": "1cnf"
+    },
+    {
+      "name": "Chorus",
+      "names": {
+        "zh-CN": "和声",
+        "en-US": "Chorus"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "DeepSilver.UnleashedGoF_hmv7qcest37me",
+      "handler": "1cnf",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Hades",
+      "names": {
+        "zh-CN": "哈迪斯",
+        "en-US": "Hades"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "SupergiantGamesLLC.Hades_q53c1yqmx7pha",
+      "handler": "1cnf"
+    },
+    {
+      "name": "Avowed",
+      "names": {
+        "zh-CN": "宣誓",
+        "en-US": "Avowed"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "Microsoft.Avowed_8wekyb3d8bbwe",
+      "handler": "1cnf",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Hypnospace Outlaw",
+      "names": {
+        "zh-CN": "梦界狂徒",
+        "en-US": "Hypnospace Outlaw"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "NoMoreRobots.HypnospaceOutlaw_671zbmwb2bw9p",
+      "handler": "1cnf"
+    },
+    {
+      "name": "Just Cause 4",
+      "names": {
+        "zh-CN": "正当防卫 4",
+        "en-US": "Just Cause 4"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "39C668CD.JustCause4-BaseGame_r7bfsmp40f67j",
+      "handler": "1cnf"
+    },
+    {
+      "name": "Monster Train",
+      "names": {
+        "zh-CN": "怪物火车",
+        "en-US": "Monster Train"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "69C22BB6.MonsterTrain_8ekbzbj4dakee",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "Octopath Traveler",
+      "names": {
+        "zh-CN": "歧路旅人",
+        "en-US": "Octopath Traveler"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "39EA002F.FrigateMS_n746a19ndrrjg",
+      "handler": "1cnf"
+    },
+    {
+      "name": "Remnant: From the Ashes",
+      "names": {
+        "zh-CN": "遗迹：灰烬重生",
+        "en-US": "Remnant: From the Ashes"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "PerfectWorldEntertainment.RemnantFromtheAshes_jrajkyc4tsa6w",
+      "handler": "1cnf",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Totally Accurate Battle Simulator",
+      "names": {
+        "zh-CN": "全面战争模拟器",
+        "en-US": "Totally Accurate Battle Simulator"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "LandfallGames.TotallyAccurateBattleSimulator_r2vq7k2y0v9ct",
+      "handler": "1cnf"
+    },
+    {
+      "name": "Citizen Sleeper 2: Starward Vector",
+      "names": {
+        "zh-CN": "深空梦里人2：逐星之旅",
+        "en-US": "Citizen Sleeper 2: Starward Vector"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "SurpriseAttackPtyLtd.CitizenSleeper2StarwardVector_8k24hnfn3vvj0",
+      "handler": "1cnf"
+    }
+    /* 1cnf-folder*/
+    /* Each container represents one folder.*/,
+    {
+      "name": "Ninja Gaiden Sigma",
+      "names": {
+        "zh-CN": "忍者龙剑传Σ",
+        "en-US": "Ninja Gaiden Sigma"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "946B6A6E.NINJAGAIDENSIGMA_dkffhzhmh6pmy",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "Dungeons of Hinterberg",
+      "names": {
+        "zh-CN": "辛特堡传说",
+        "en-US": "Dungeons of Hinterberg"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "CurveDigital.DungeonsOfHinterberg_1ezqdnbhnc70m",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "Kingdom Come: Deliverance II",
+      "names": {
+        "zh-CN": "天国：拯救2",
+        "en-US": "Kingdom Come: Deliverance II"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "DeepSilver.77536C3FE941_hmv7qcest37me",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "Persona 5 Royal",
+      "names": {
+        "zh-CN": "女神异闻录5 皇家版",
+        "en-US": "Persona 5 Royal"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "SEGAofAmericaInc.F0cb6b3aer_s751p9cej88mt",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "Persona 5 Tactica",
+      "names": {
+        "zh-CN": "女神异闻录5 战略版",
+        "en-US": "Persona 5 Tactica"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "SEGAofAmericaInc.s0cb6b3ael_s751p9cej88mt",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "Phoenix Point",
+      "names": {
+        "zh-CN": "凤凰点",
+        "en-US": "Phoenix Point"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "SnapshotGames.PhoenixPoint_xxvrk32m0sthm",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "SpiderHeck",
+      "names": {
+        "zh-CN": "蜘蛛侠客",
+        "en-US": "SpiderHeck"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "tinyBuildGames.SpiderHeck_3sz1pp2ynv2xe",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "Wo Long: Fallen Dynasty",
+      "names": {
+        "zh-CN": "卧龙：苍天陨落",
+        "en-US": "Wo Long: Fallen Dynasty"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "946B6A6E.WoLongFallenDynasty_dkffhzhmh6pmy",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "The Outer Worlds 2",
+      "names": {
+        "zh-CN": "天外世界2",
+        "en-US": "The Outer Worlds 2"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "Microsoft.OE-Arkansas_8wekyb3d8bbwe",
+      "handler": "1cnf-folder"
+    }
+    /* Yakuza / Like a Dragon games*/
+    /* Saves contain icons and the file names may be wrong*/,
+    {
+      "name": "Like a Dragon: Ishin!",
+      "names": {
+        "zh-CN": "人中之龙 维新！极",
+        "en-US": "Like a Dragon: Ishin!"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "SEGAofAmericaInc.ProjectMacan_s751p9cej88mt",
+      "handler": "like-a-dragon",
+      "handler_args": {
+        "icon_format": "png"
+      }
+    },
+    {
+      "name": "Like a Dragon Gaiden: The Man Who Erased His Name",
+      "names": {
+        "zh-CN": "人中之龙7外传 无名之龙",
+        "en-US": "Like a Dragon Gaiden: The Man Who Erased His Name"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "SEGAofAmericaInc.l1b05f489e_s751p9cej88mt",
+      "handler": "like-a-dragon",
+      "handler_args": {
+        "icon_format": "dds"
+      }
+    },
+    {
+      "name": "Yakuza: Like a Dragon",
+      "names": {
+        "zh-CN": "人中之龙7 光与暗的去向 国际版",
+        "en-US": "Yakuza: Like a Dragon"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "SEGAofAmericaInc.Yazawa_s751p9cej88mt",
+      "handler": "like-a-dragon",
+      "handler_args": {
+        "icon_format": "dds"
+      }
+    }
+    /* Control*/,
+    {
+      "name": "Control",
+      "names": {
+        "zh-CN": "控制",
+        "en-US": "Control"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "505GAMESS.P.A.ControlPCGP_tefn33qh9azfc",
+      "handler": "control"
+    }
+    /* Starfield*/,
+    {
+      "name": "Starfield",
+      "names": {
+        "zh-CN": "星空",
+        "en-US": "Starfield"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "BethesdaSoftworks.ProjectGold_3275kfvn8vcwc",
+      "handler": "starfield"
+    }
+    /* Fallout 4*/,
+    {
+      "name": "Fallout 4",
+      "names": {
+        "zh-CN": "辐射 4",
+        "en-US": "Fallout 4"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "BethesdaSoftworks.Fallout4-CoreGame_3275kfvn8vcwc",
+      "handler": "fallout-4"
+    }
+    /* Lies of P*/,
+    {
+      "name": "Lies of P",
+      "names": {
+        "zh-CN": "匹诺曹的谎言",
+        "en-US": "Lies of P"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "Neowiz.3616725F496B_r4z3116tdh636",
+      "handler": "lies-of-p"
+    }
+    /* Palworld*/,
+    {
+      "name": "Palworld",
+      "names": {
+        "zh-CN": "幻兽帕鲁",
+        "en-US": "Palworld"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "PocketpairInc.Palworld_ad4psfrxyesvt",
+      "handler": "palworld"
+    }
+    /* Forza Horizon 5*/,
+    {
+      "name": "Forza Horizon 5",
+      "names": {
+        "zh-CN": "极限竞速：地平线 5",
+        "en-US": "Forza Horizon 5"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "Microsoft.624F8B84B80_8wekyb3d8bbwe",
+      "handler": "forza"
+    },
+    {
+      "name": "Forza Horizon 6",
+      "names": {
+        "zh-CN": "极限竞速：地平线 6",
+        "en-US": "Forza Horizon 6"
+      },
+      "support_status": "untested",
+      "category": "pgs",
+      "config_source": "bundled",
+      "package": "Microsoft.ForteBaseGame_8wekyb3d8bbwe",
+      "source": "pgs",
+      "source_args": {
+        "game_id": "16D460"
+      },
+      "handler": "pgs-forza"
+    }
+    /* Arcade Paradise*/,
+    {
+      "name": "Arcade Paradise",
+      "names": {
+        "zh-CN": "街机天堂",
+        "en-US": "Arcade Paradise"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "WiredProductions.ArcadeParadise_hxzk6evwjr6sy",
+      "handler": "arcade-paradise"
+    }
+    /* State of Decay 2*/,
+    {
+      "name": "State of Decay 2",
+      "names": {
+        "zh-CN": "腐烂国度2",
+        "en-US": "State of Decay 2"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "Microsoft.Dayton_8wekyb3d8bbwe",
+      "handler": "state-of-decay-2"
+    }
+    /* Railway Empire 2*/,
+    {
+      "name": "Railway Empire 2",
+      "names": {
+        "zh-CN": "铁路帝国 2",
+        "en-US": "Railway Empire 2"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "KalypsoMediaGroup.RailwayEmpire2Win_e60j8nnj33ga6",
+      "handler": "railway-empire-2"
+    }
+    /* Coral Island*/,
+    {
+      "name": "Coral Island",
+      "names": {
+        "zh-CN": "珊瑚岛",
+        "en-US": "Coral Island"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "HumbleBundle.CoralIsland_q2mcdwmzx4qja",
+      "handler": "coral-island"
+    },
+    {
+      "name": "Blue Prince",
+      "names": {
+        "zh-CN": "蓝途王子",
+        "en-US": "Blue Prince"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "RawFury.BluePrince_9s0pnehqffj7t",
+      "handler": "coral-island"
+    }
+    /* Cricket 24*/,
+    {
+      "name": "Cricket 24",
+      "names": {
+        "zh-CN": "板球24",
+        "en-US": "Cricket 24"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "BigbenInteractiveSA.Cricket24Win10_tqjv3vrxr8ppw",
+      "handler": "cricket-24"
+    }
+    /* Oblivion Remastered*/,
+    {
+      "name": "Oblivion Remastered",
+      "names": {
+        "zh-CN": "上古卷轴IV：湮灭重制版",
+        "en-US": "Oblivion Remastered"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "BethesdaSoftworks.ProjectAltar_3275kfvn8vcwc",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    }
+    /* Clair Obscur: Expedition 33*/,
+    {
+      "name": "Clair Obscur: Expedition 33",
+      "names": {
+        "zh-CN": "光与影：33号远征队",
+        "en-US": "Clair Obscur: Expedition 33"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "KeplerInteractive.Expedition33_ymj30pw7xe604",
+      "handler": "coral-island"
+    }
+    /* All bellow are untested*/,
+    {
+      "name": "The Lamplighters League",
+      "names": {
+        "zh-CN": "点灯人联盟",
+        "en-US": "The Lamplighters League"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "ParadoxInteractive.ProjectWiseguy-PC_zfnrdv2de78ny",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "Yakuza Kiwami",
+      "names": {
+        "zh-CN": "人中之龙 极",
+        "en-US": "Yakuza Kiwami"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "SEGAofAmericaInc.YakuzaKiwamiPC_s751p9cej88mt",
+      "handler": "1c1f"
+    },
+    {
+      "name": "Quantum Break",
+      "names": {
+        "zh-CN": "量子破碎",
+        "en-US": "Quantum Break"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "Microsoft.QuantumBreak_8wekyb3d8bbwe",
+      "handler": "1cnf-folder"
+    },
+    {
+      "name": "Galacticare",
+      "names": {
+        "zh-CN": "银河护理医院",
+        "en-US": "Galacticare"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "TheCultGamesLtd.Galacticare_vnassb3anythc",
+      "handler": "galacticare"
+    },
+    {
+      "name": "Balatro",
+      "names": {
+        "zh-CN": "小丑牌",
+        "en-US": "Balatro"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "PlayStack.Balatro_3wcqaesafpzfy",
+      "handler": "balatro"
+    },
+    {
+      "name": "Hollow Knight: Silksong",
+      "names": {
+        "zh-CN": "空洞骑士：丝之歌",
+        "en-US": "Hollow Knight: Silksong"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "TeamCherry.HollowKnightSilksong_y4jvztpgccj42",
+      "handler": "silksong"
+    },
+    {
+      "name": "Metaphor: ReFantazio",
+      "names": {
+        "zh-CN": "暗喻幻想：ReFantazio",
+        "en-US": "Metaphor: ReFantazio"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "SEGAofAmericaInc.Pae22b02y_s751p9cej88mt",
+      "handler": "metaphor-refantazio"
+    },
+    {
+      "name": "Solarpunk",
+      "names": {
+        "zh-CN": "太阳朋克：浮岛家园",
+        "en-US": "Solarpunk"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "rokapublish.Solarpunk_6q4vfhsywtz4j",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Crime Scene Cleaner",
+      "names": {
+        "zh-CN": "犯罪现场清洁工",
+        "en-US": "Crime Scene Cleaner"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "5901F20F.CrimeSceneCleaner_t06nbjdc8fw86",
+      "handler": "1cnf"
+    },
+    {
+      "name": "Roadside Research",
+      "names": {
+        "zh-CN": "宇宙牌加油站",
+        "en-US": "Roadside Research"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "OroInteractive.RoadsideResearch_z7bgc74zqm87r",
+      "handler": "entry-name"
+    },
+    {
+      "name": "TCG Card Shop Simulator",
+      "names": {
+        "zh-CN": "TCG卡牌店模拟器",
+        "en-US": "TCG Card Shop Simulator"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "OPNEONGAMES.TCGCardShopSimulator_19j6by82ahhzr",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".json"
+      }
+    },
+    {
+      "name": "Ninja Gaiden 2 Black",
+      "names": {
+        "zh-CN": "忍者龙剑传2 黑之章",
+        "en-US": "Ninja Gaiden 2 Black"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "946B6A6E.NINJAGAIDEN2Black_dkffhzhmh6pmy",
+      "handler": "ninja-gaiden-2-black"
+    },
+    {
+      "name": "Dragon Ball Xenoverse 2",
+      "names": {
+        "zh-CN": "龙珠：超宇宙2",
+        "en-US": "Dragon Ball Xenoverse 2"
+      },
+      "support_status": "untested",
+      "category": "raw-export",
+      "config_source": "bundled",
+      "package": "NAMCOBANDAIGamesInc.DBXV2BaseGame_gdy2aq6ez762w",
+      "handler": "dragon-ball-xenoverse-2-raw"
+    },
+    {
+      "name": "Abiotic Factor",
+      "names": {
+        "zh-CN": "非生物因素",
+        "en-US": "Abiotic Factor"
+      },
+      "support_status": "untested",
+      "category": "raw-export",
+      "config_source": "bundled",
+      "package": "PlayStack.AbioticFactor_3wcqaesafpzfy",
+      "handler": "abiotic-factor-raw"
+    },
+    {
+      "name": "Brotato",
+      "names": {
+        "zh-CN": "土豆兄弟",
+        "en-US": "Brotato"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "19886SeavenStudio.Brotato_fahzzgrzfd3xc",
+      "handler": "brotato"
+    },
+    {
+      "name": "Persona 3 Reload",
+      "names": {
+        "zh-CN": "女神异闻录3 Reload",
+        "en-US": "Persona 3 Reload"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "SEGAofAmericaInc.L0cb6b3aea_s751p9cej88mt",
+      "handler": "persona-3-reload"
+    },
+    {
+      "name": "Scorn",
+      "names": {
+        "zh-CN": "蔑视",
+        "en-US": "Scorn"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "KeplerInteractive.1439274AB3A46_ymj30pw7xe604",
+      "handler": "scorn"
+    },
+    {
+      "name": "SnowRunner",
+      "names": {
+        "zh-CN": "雪地奔驰",
+        "en-US": "SnowRunner"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "FocusHomeInteractiveSA.SnowRunnerWindows10_4hny5m903y3g0",
+      "handler": "1cnf",
+      "handler_args": {
+        "suffix": ".cfg"
+      }
+    },
+    {
+      "name": "The Alters",
+      "names": {
+        "zh-CN": "多重人生",
+        "en-US": "The Alters"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "4063811bitstudios.TheAlters_gwy9gn5q9j1y6",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Doom Eternal",
+      "names": {
+        "zh-CN": "毁灭战士：永恒",
+        "en-US": "Doom Eternal"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "BethesdaSoftworks.DOOMEternal-PC_3275kfvn8vcwc",
+      "handler": "doom-eternal"
+    },
+    {
+      "name": "DOOM: The Dark Ages",
+      "names": {
+        "zh-CN": "DOOM：黑暗时代",
+        "en-US": "DOOM: The Dark Ages"
+      },
+      "support_status": "untested",
+      "category": "custom",
+      "config_source": "bundled",
+      "package": "BethesdaSoftworks.ProjectTitan_3275kfvn8vcwc",
+      "handler": "doom-dark-ages"
+    },
+    {
+      "name": "Rematch",
+      "names": {
+        "zh-CN": "开球！REMATCH",
+        "en-US": "Rematch"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "SLOCLAP.ProjectRuntime_cse8z5zpmcvkt",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Mechwarrior 5 Clans",
+      "names": {
+        "zh-CN": "机甲战士5：氏族",
+        "en-US": "Mechwarrior 5 Clans"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "PiranhaGamesInc.MechWarrior5Clans_skpx0jhaqqap2",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Sea of Stars",
+      "names": {
+        "zh-CN": "星之海",
+        "en-US": "Sea of Stars"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "SabotageStudio.SeaofStars_p3aneehax6csy",
+      "handler": "1cnf",
+      "handler_args": {
+        "suffix": ".sos"
+      }
+    },
+    {
+      "name": "Beast of Reincarnation",
+      "names": {
+        "zh-CN": "轮回之兽",
+        "en-US": "Beast of Reincarnation"
+      },
+      "support_status": "untested",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "Fictions.ProjectAibou_qj8vnfjar8dk2",
+      "handler": "1c1f",
+      "handler_args": {
+        "suffix": ".sav"
+      }
+    },
+    {
+      "name": "Hollow Knight",
+      "names": {
+        "zh-CN": "空洞骑士",
+        "en-US": "Hollow Knight"
+      },
+      "support_status": "verified",
+      "category": "standard",
+      "config_source": "bundled",
+      "package": "TeamCherry.15373CD61C66B_y4jvztpgccj42",
+      "handler": "entry-name",
+      "source": "wgs"
+    }
+  ]
+}

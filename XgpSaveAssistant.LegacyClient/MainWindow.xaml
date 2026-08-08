@@ -1,0 +1,247 @@
+<Window x:Class="XgpSaveAssistant.LegacyClient.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="XGP 存档工具" Width="1180" Height="760"
+        MinWidth="980" MinHeight="640" WindowStartupLocation="CenterScreen"
+        Loaded="Window_Loaded" Closing="Window_Closing">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="68" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="34" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+            <Grid Margin="22,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="XGP 存档工具" FontSize="21" FontWeight="Bold" />
+                    <TextBlock Text="批量替换与备份" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,3,0,0" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Style="{StaticResource IconButton}" Content="&#xE72C;" Click="Refresh_Click" ToolTip="重新扫描游戏" Margin="0,0,8,0" />
+                    <Button Style="{StaticResource IconButton}" Content="&#xE8B7;" Click="OpenBackups_Click" ToolTip="打开备份目录" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="1" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="#FFFFFF">
+                <Grid Margin="18">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,12" LastChildFill="False">
+                        <TextBlock Text="已检测游戏" FontSize="15" FontWeight="Bold" />
+                        <Border DockPanel.Dock="Right" Background="#EAF4F0" CornerRadius="7" Padding="8,3">
+                            <TextBlock x:Name="GameCountText" Text="0" Foreground="{StaticResource AccentBrush}" FontWeight="Bold" />
+                        </Border>
+                    </DockPanel>
+                    <Grid Grid.Row="1" Margin="0,0,0,12">
+                        <TextBox x:Name="SearchBox" TextChanged="SearchBox_TextChanged" ToolTip="按游戏名称搜索" />
+                        <TextBlock x:Name="SearchHint" Text="搜索游戏" Foreground="#9AA5AE" Margin="11,0,0,0"
+                                   VerticalAlignment="Center" IsHitTestVisible="False" />
+                    </Grid>
+                    <ListBox Grid.Row="2" x:Name="GameList" BorderThickness="0" Background="Transparent"
+                             SelectionChanged="GameList_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Padding" Value="10" />
+                                <Setter Property="Margin" Value="0,0,0,4" />
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="ItemBorder" Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ItemBorder" Property="Background" Value="#F0F3F5" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="ItemBorder" Property="Background" Value="#E5F2ED" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Package}" FontSize="11" Foreground="{StaticResource MutedBrush}"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{Binding SourceLabel}" FontSize="10" Foreground="#52606C"
+                                               VerticalAlignment="Center" Margin="8,0,0,0" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <Button Grid.Row="3" Style="{StaticResource BaseButton}" Content="打开自定义 WGS 路径"
+                            Click="CustomPath_Click" Margin="0,12,0,0" />
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="1" Background="{StaticResource BorderBrush}" />
+
+            <Grid Grid.Column="2" Background="{StaticResource PageBrush}">
+                <Grid x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock Text="&#xE7F8;" FontFamily="Segoe Fluent Icons" FontSize="42" Foreground="#8B98A4" HorizontalAlignment="Center" />
+                        <TextBlock Text="请选择一个游戏" FontSize="17" FontWeight="SemiBold" Margin="0,14,0,0" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Grid>
+
+                <Grid x:Name="Workspace" Visibility="Collapsed" Margin="24,18,24,20">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="300" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="SelectedGameName" FontSize="22" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="SelectedGamePackage" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock Text="存档账户" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,5" />
+                            <ComboBox x:Name="UserCombo" DisplayMemberPath="Label" SelectionChanged="UserCombo_SelectionChanged" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1" Height="1" Background="{StaticResource BorderBrush}" Margin="0,18,0,12" />
+
+                    <TabControl Grid.Row="2" Background="Transparent" BorderThickness="0">
+                        <TabItem Header="批量替换">
+                            <Grid Margin="0,16,0,0">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="SourcePathBox" IsReadOnly="True" ToolTip="替换来源 ZIP 或目录" />
+                                    <Button Grid.Column="1" x:Name="BrowseZipButton" Style="{StaticResource BaseButton}" Content="选择 ZIP" Click="BrowseZip_Click" Margin="8,0,0,0" />
+                                    <Button Grid.Column="2" x:Name="BrowseFolderButton" Style="{StaticResource BaseButton}" Content="选择目录" Click="BrowseFolder_Click" Margin="8,0,0,0" />
+                                </Grid>
+
+                                <Grid Grid.Row="1" Margin="0,14,0,14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Background="#E7F4EE" CornerRadius="8" Padding="14,10">
+                                        <StackPanel><TextBlock Text="替换" Foreground="#176746" FontSize="11" /><TextBlock x:Name="ReplaceCount" Text="0" FontSize="21" FontWeight="Bold" /></StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="2" Background="#EDF2F7" CornerRadius="8" Padding="14,10">
+                                        <StackPanel><TextBlock Text="保留" Foreground="#52606C" FontSize="11" /><TextBlock x:Name="KeepCount" Text="0" FontSize="21" FontWeight="Bold" /></StackPanel>
+                                    </Border>
+                                    <Border Grid.Column="4" Background="#FFF4DF" CornerRadius="8" Padding="14,10">
+                                        <StackPanel><TextBlock Text="忽略来源" Foreground="#8A5A14" FontSize="11" /><TextBlock x:Name="IgnoreCount" Text="0" FontSize="21" FontWeight="Bold" /></StackPanel>
+                                    </Border>
+                                </Grid>
+
+                                <Border Grid.Row="2" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" ClipToBounds="True">
+                                    <DataGrid x:Name="PreviewGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                                              CanUserAddRows="False" CanUserDeleteRows="False" CanUserResizeRows="False"
+                                              HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeaderWidth="0"
+                                              BorderThickness="0" Background="#FFFFFF"
+                                              HorizontalGridLinesBrush="{StaticResource BorderBrush}"
+                                              ColumnHeaderHeight="34"
+                                              AlternatingRowBackground="#F8FAFB" RowHeight="36">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="状态" Binding="{Binding StatusLabel}" Width="95" />
+                                            <DataGridTextColumn Header="逻辑路径" Binding="{Binding LogicalPath}" Width="*" />
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </Border>
+
+                                <Grid Grid.Row="3" Margin="0,14,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <TextBlock x:Name="PreviewHint" Text="尚未选择来源" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                    <Button Grid.Column="1" x:Name="ApplyButton" Style="{StaticResource PrimaryButton}"
+                                            Content="执行批量替换" Width="150" IsEnabled="False" Click="Apply_Click" />
+                                </Grid>
+                            </Grid>
+                        </TabItem>
+
+                        <TabItem Header="导出">
+                            <Grid Margin="0,18,0,0">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
+                                <Border Background="#FFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="20">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                        <StackPanel>
+                                            <TextBlock Text="当前存档" FontSize="15" FontWeight="Bold" />
+                                            <TextBlock x:Name="TargetCountText" Text="0 个 WGS 文件" Foreground="{StaticResource MutedBrush}" Margin="0,6,0,0" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" x:Name="ExportButton" Style="{StaticResource PrimaryButton}" Content="导出到文件夹" Click="Export_Click" Width="140" />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </TabItem>
+
+                        <TabItem Header="位置与备份">
+                            <StackPanel Margin="0,18,0,0">
+                                <TextBlock Text="存档目录" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                <DockPanel Margin="0,6,0,18">
+                                    <TextBox x:Name="SavePathBox" IsReadOnly="True" MinWidth="500" />
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Content="打开" Click="OpenSave_Click" Margin="8,0,0,0" Width="80" />
+                                </DockPanel>
+                                <TextBlock Text="备份目录" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                                <DockPanel Margin="0,6,0,0">
+                                    <TextBox x:Name="BackupPathBox" IsReadOnly="True" MinWidth="500" />
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource BaseButton}" Content="打开" Click="OpenBackups_Click" Margin="8,0,0,0" Width="80" />
+                                </DockPanel>
+                            </StackPanel>
+                        </TabItem>
+                    </TabControl>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+            <Grid Margin="18,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <TextBlock x:Name="StatusText" Text="就绪" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                <ProgressBar Grid.Column="1" x:Name="BusyBar" Width="140" Height="4" IsIndeterminate="True" Visibility="Collapsed" VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
