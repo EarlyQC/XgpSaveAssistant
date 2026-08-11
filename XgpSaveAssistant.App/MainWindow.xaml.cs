@@ -411,7 +411,10 @@ public sealed partial class MainWindow : Window
 				string.Equals(context.Game.SupportStatus, GameSupportStatuses.Candidate, StringComparison.OrdinalIgnoreCase))
 			{
 				if (_supportsBatch)
-					ShowMessage("试验性替换", "当前存档可建立唯一文件映射；执行前会创建完整备份，请在游戏中验证结果。", InfoBarSeverity.Warning);
+					ShowMessage(
+						"已临时识别存档格式",
+						"当前结果可用于导出；选择替换来源后会再次核对所有安全映射，验证通过前不会保存配置。",
+						InfoBarSeverity.Informational);
 				else
 					ShowMessage("候选结构只读", structure.RejectionReason ?? "当前结构无法建立唯一替换映射。", InfoBarSeverity.Warning);
 			}
@@ -579,14 +582,43 @@ public sealed partial class MainWindow : Window
 				prepared.workspace.Dispose();
 				return;
 			}
+			if (context.Game is UnregisteredGameInfo &&
+				!string.IsNullOrWhiteSpace(prepared.plan.DetectedHandler) &&
+				GameList.SelectedItem is GameItem selectedGame)
+			{
+				var detectedGame = context.Game with
+				{
+					Handler = prepared.plan.DetectedHandler!,
+					HandlerArgs = prepared.plan.DetectedHandlerArgs
+				};
+				var detectedContext = context with { Game = detectedGame };
+				var assessment = SaveStructureAnalyzer.Inspect(detectedContext);
+				if (!assessment.IsDetected ||
+					!string.Equals(
+						assessment.DetectedHandler,
+						prepared.plan.DetectedHandler,
+						StringComparison.OrdinalIgnoreCase))
+				{
+					prepared.workspace.Dispose();
+					throw new InvalidDataException(
+						assessment.RejectionReason ?? "来源辅助识别结果无法应用到当前 WGS 结构。");
+				}
+
+				context = detectedContext;
+				_context = detectedContext;
+				selectedGame.UseCandidateConfiguration(detectedGame);
+				selectedGame.SetCurrentStructureFingerprint(assessment.Fingerprint);
+				UpdateSelectedGameStatus(selectedGame);
+				await LoadExportPreviewAsync(detectedContext);
+			}
 			_pendingWorkspace = prepared.workspace;
 			_pendingPlan = prepared.plan;
 			_preview.Clear();
 			foreach (var entry in prepared.plan.Preview ?? Array.Empty<ImportPreviewEntry>())
 				_preview.Add(new PreviewItem(entry));
 			UpdatePreviewCounts();
-			PreviewHint.Text = $"已匹配 {prepared.plan.Mutations.Count} 个目标文件";
-			ShowMessage("预览已生成", "尚未写入存档，请核对替换、保留和忽略来源的数量。", InfoBarSeverity.Success);
+			PreviewHint.Text = $"已自动识别并匹配 {prepared.plan.Mutations.Count} 个目标文件";
+			ShowMessage("预览已生成", "已结合来源文件核对存档格式；尚未写入，请检查替换、保留和忽略来源的数量。", InfoBarSeverity.Success);
 			SetStatus("预览已生成，尚未写入存档");
 		}
 		catch (Exception ex)
@@ -1146,6 +1178,12 @@ public sealed partial class MainWindow : Window
 		if (exception.Message.StartsWith("Single source file name is ambiguous", StringComparison.OrdinalIgnoreCase))
 			return "当前存档中有多个同名目标，无法自动判断替换位置。请使用保留目录结构的文件夹或 ZIP。";
 
+		if (exception.Message.StartsWith("No unique source-assisted WGS mapping", StringComparison.OrdinalIgnoreCase))
+			return "来源文件无法与当前 XGP 存档建立可靠对应关系，请确认来源属于同一游戏并保留原始文件名。";
+
+		if (exception.Message.StartsWith("The selected source matches multiple WGS mappings", StringComparison.OrdinalIgnoreCase))
+			return "来源文件可以对应多个 XGP 存档位置，当前无法安全确定目标，因此没有执行写入。";
+
 		return exception.Message;
 	}
 
@@ -1296,6 +1334,12 @@ public sealed partial class MainWindow : Window
 			Game = game;
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Package)));
+			NotifyStatusChanged();
+		}
+
+		public void UseCandidateConfiguration(GameInfo game)
+		{
+			Game = game;
 			NotifyStatusChanged();
 		}
 

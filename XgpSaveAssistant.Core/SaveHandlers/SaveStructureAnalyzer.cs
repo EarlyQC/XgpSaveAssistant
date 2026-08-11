@@ -81,6 +81,33 @@ public static class SaveStructureAnalyzer
 				AllowsCandidateReplacement: false,
 				"使用已配置的具体存档处理器。");
 		}
+		if (!string.Equals(context.Game.Handler, GameSaveHandlerIds.Auto, StringComparison.OrdinalIgnoreCase))
+		{
+			try
+			{
+				var selectedEntries = MapStandardEntries(context, context.Game.Handler).ToList();
+				var selectedRejection = ValidateMappings(selectedEntries);
+				if (selectedRejection != null)
+					return Rejected(
+						context,
+						SaveStructureState.Ambiguous,
+						selectedRejection,
+						context.Game.Handler,
+						context.Game.HandlerArgs);
+				return new SaveStructureAssessment(
+					CreateFingerprint(context, context.Game.Handler, context.Game.HandlerArgs),
+					SaveStructureState.Detected,
+					context.Game.Handler,
+					context.Game.HandlerArgs,
+					DetectionConfidence.High,
+					AllowsCandidateReplacement: true,
+					"使用本次来源辅助识别出的临时候选处理器。");
+			}
+			catch (InvalidOperationException ex)
+			{
+				return Rejected(context, SaveStructureState.Ambiguous, ex.Message);
+			}
+		}
 
 		string handler;
 		DetectionConfidence confidence;
@@ -156,6 +183,7 @@ public static class SaveStructureAnalyzer
 	private static IEnumerable<MappedSaveEntry> MapStandardEntries(GameSaveContext context, string handler) =>
 		handler switch
 		{
+			GameSaveHandlerIds.EntryName => StandardGameMappings.EntryNames(context),
 			GameSaveHandlerIds.OneFilePerContainer => StandardGameMappings.OneFilePerContainer(context),
 			GameSaveHandlerIds.FirstContainer => StandardGameMappings.FirstContainer(context),
 			GameSaveHandlerIds.ContainerFolders => StandardGameMappings.ContainerFolders(context),

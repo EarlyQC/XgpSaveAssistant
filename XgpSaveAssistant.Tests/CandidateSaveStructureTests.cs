@@ -140,6 +140,118 @@ public sealed class CandidateSaveStructureTests
 		Assert.Equal("使用已配置的具体存档处理器。", assessment.DetectionReason);
 	}
 
+	[Fact]
+	public async Task SourceAwareImport_InfersSuffixFromSelectedSource()
+	{
+		using var fixture = new StructureFixture();
+		var context = fixture.CreateContext(("GameSave0000", "Data"));
+		var source = fixture.WriteSourceFile("GameSave0000.sav", new byte[] { 9, 8, 7 });
+		var operation = FindCandidateImport(context);
+		using var workspace = new TempWorkspace();
+
+		var plan = Assert.IsType<ImportPlan>(await operation.PrepareAsync(
+			context, BatchArguments(source), workspace, CancellationToken.None));
+
+		Assert.Equal(GameSaveHandlerIds.OneFilePerContainer, plan.DetectedHandler);
+		Assert.Equal(".sav", plan.DetectedHandlerArgs?.Suffix);
+		Assert.Equal("GameSave0000", Assert.Single(plan.Mutations).Target.ContainerName);
+	}
+
+	[Fact]
+	public async Task SourceAwareImport_RejectsKnownSignatureMismatch()
+	{
+		using var fixture = new StructureFixture();
+		var context = fixture.CreateContextWithData(
+			("Slot01", "Data", Encoding.ASCII.GetBytes("GVAS-current-save")));
+		var source = fixture.WriteSourceFile("Slot01.sav", Encoding.UTF8.GetBytes("{\"not\":\"gvas\"}"));
+		var operation = FindCandidateImport(context);
+		using var workspace = new TempWorkspace();
+
+		var error = await Assert.ThrowsAsync<InvalidDataException>(() => operation.PrepareAsync(
+			context, BatchArguments(source), workspace, CancellationToken.None));
+
+		Assert.Contains("No unique source-assisted", error.Message);
+	}
+
+	[Fact]
+	public async Task SourceAwareImport_CanOverrideShapeGuessWithEntryNameMapping()
+	{
+		using var fixture = new StructureFixture();
+		var context = fixture.CreateContext(("opaque-container", "profile.json"));
+		var source = fixture.WriteSourceFile("profile.json", new byte[] { 4, 5, 6 });
+		var operation = FindCandidateImport(context);
+		using var workspace = new TempWorkspace();
+
+		var plan = Assert.IsType<ImportPlan>(await operation.PrepareAsync(
+			context, BatchArguments(source), workspace, CancellationToken.None));
+
+		Assert.Equal(GameSaveHandlerIds.EntryName, plan.DetectedHandler);
+		Assert.Null(plan.DetectedHandlerArgs);
+		Assert.Equal("profile.json", Assert.Single(plan.Mutations).Target.FileName);
+	}
+
+	[Fact]
+	public async Task SourceAwareImport_AllowsSubsetAndIgnoresUnrelatedFiles()
+	{
+		using var fixture = new StructureFixture();
+		var context = fixture.CreateContext(("Slot01", "Data"), ("Slot02", "Data"));
+		var source = fixture.CreateSourceDirectory(
+			("Slot01.sav", new byte[] { 7, 7 }),
+			("preview.png", new byte[] { 1, 2 }));
+		var operation = FindCandidateImport(context);
+		using var workspace = new TempWorkspace();
+
+		var plan = Assert.IsType<ImportPlan>(await operation.PrepareAsync(
+			context, BatchArguments(source), workspace, CancellationToken.None));
+
+		Assert.Equal(GameSaveHandlerIds.OneFilePerContainer, plan.DetectedHandler);
+		Assert.Equal(".sav", plan.DetectedHandlerArgs?.Suffix);
+		Assert.Single(plan.Mutations);
+		Assert.Single(plan.Preview!, entry => entry.Status == ImportPreviewStatus.Replace);
+		Assert.Single(plan.Preview!, entry => entry.Status == ImportPreviewStatus.Keep);
+		Assert.Single(plan.Preview!, entry => entry.Status == ImportPreviewStatus.Ignore);
+	}
+
+	[Fact]
+	public async Task SourceAwareImport_RejectsEqualConfidenceMappingsWithDifferentPayloads()
+	{
+		using var fixture = new StructureFixture();
+		var context = fixture.CreateContext(("Slot01", "profile.json"));
+		var source = fixture.CreateSourceDirectory(
+			("Slot01.sav", new byte[] { 1, 1 }),
+			("profile.json", new byte[] { 2, 2 }));
+		var operation = FindCandidateImport(context);
+		using var workspace = new TempWorkspace();
+
+		var error = await Assert.ThrowsAsync<InvalidDataException>(() => operation.PrepareAsync(
+			context, BatchArguments(source), workspace, CancellationToken.None));
+
+		Assert.Contains("multiple WGS mappings", error.Message);
+	}
+
+	[Fact]
+	public async Task SourceAwareImport_RejectsSourceWithoutAnySafeMapping()
+	{
+		using var fixture = new StructureFixture();
+		var context = fixture.CreateContext(("Slot01", "Data"));
+		var source = fixture.WriteSourceFile("unrelated.bin", new byte[] { 3, 3 });
+		var operation = FindCandidateImport(context);
+		using var workspace = new TempWorkspace();
+
+		var error = await Assert.ThrowsAsync<InvalidDataException>(() => operation.PrepareAsync(
+			context, BatchArguments(source), workspace, CancellationToken.None));
+
+		Assert.Contains("No unique source-assisted", error.Message);
+	}
+
+	private static IGameSaveOperation FindCandidateImport(GameSaveContext context) =>
+		GameSaveHandlerRegistry.Resolve(context.Game)
+			.GetOperations(context)
+			.Single(operation => operation.Definition.Id == "replace-entries");
+
+	private static OperationArguments BatchArguments(string source) =>
+		new(new Dictionary<string, object?> { ["batch-source"] = source });
+
 	private sealed class StructureFixture : IDisposable
 	{
 		private readonly string _root = Directory.CreateDirectory(Path.Combine(
@@ -185,6 +297,28 @@ public sealed class CandidateSaveStructureTests
 			var path = Path.Combine(_root, Guid.NewGuid().ToString("N"));
 			File.WriteAllBytes(path, data);
 			return path;
+		}
+
+		public string WriteSourceFile(string name, byte[] data)
+		{
+			var directory = CreateSourceDirectory();
+			var path = Path.Combine(directory, name);
+			File.WriteAllBytes(path, data);
+			return path;
+		}
+
+		public string CreateSourceDirectory(params (string Name, byte[] Data)[] files)
+		{
+			var directory = Directory.CreateDirectory(Path.Combine(
+				_root, "source-" + Guid.NewGuid().ToString("N"))).FullName;
+			foreach (var file in files)
+			{
+				var path = Path.Combine(directory, file.Name);
+				var parent = Path.GetDirectoryName(path);
+				if (parent != null) Directory.CreateDirectory(parent);
+				File.WriteAllBytes(path, file.Data);
+			}
+			return directory;
 		}
 
 		public void Dispose()

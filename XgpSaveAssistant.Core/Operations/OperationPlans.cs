@@ -34,5 +34,7 @@ public sealed record ImportPreviewEntry(
 public sealed record ImportPlan(
 	IReadOnlyList<PlannedWgsMutation> Mutations,
 	IReadOnlyList<string> Warnings,
-	IReadOnlyList<ImportPreviewEntry>? Preview = null)
+	IReadOnlyList<ImportPreviewEntry>? Preview = null,
+	string? DetectedHandler = null,
+	XgpSaveAssistant.Core.Records.HandlerArgs? DetectedHandlerArgs = null)
 	: OperationPlan;
