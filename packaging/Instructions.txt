@@ -1,0 +1,48 @@
+XGP Save Assistant v1.0.2 - Instructions
+========================================
+
+1. Start
+   1. Run XgpSaveAssistant.exe from the package root.
+   2. Keep the complete App folder and all files in it.
+   3. If a game has no save, start the game, create a save, close the game, and refresh.
+
+2. Export
+   1. Select a game and save account, then open Export.
+   2. Select Export folder. The tool creates an export without modifying the local save.
+   3. Keep an original export before the first replacement.
+
+3. Select a replacement source
+   1. Close the target game and the Xbox app.
+   2. In Replace, select a file, ZIP archive, or folder, or drag one into the replacement area.
+   3. A folder is read recursively. One source item is accepted at a time.
+   4. Selecting a source only creates a preview; it does not write to the save.
+
+4. Review and apply
+   1. Replace files are mapped to local WGS targets and will be written.
+   2. Keep files remain unchanged because no source file matched them.
+   3. Ignored source files have no matching local target and are not written.
+   4. Source and local file counts do not need to match; at least one target must match.
+   5. Apply replacement creates a complete WGS backup before writing.
+   6. If writing fails, the tool attempts to roll back the change.
+
+5. Verify in the game
+   1. Start the game and confirm that the replaced save loads correctly.
+   2. Return to the tool and select Verified.
+   3. Verified local configuration is stored in %LOCALAPPDATA%\XgpSaveAssistant\games.local.json.
+
+6. New or unconfigured games
+   1. The tool can infer a temporary save format from the current WGS structure and export it.
+   2. When a replacement source is selected, file names, paths, extensions, and WGS structure are checked again.
+   3. Unmatched local targets remain unchanged; extra source files are shown as ignored.
+   4. If a unique mapping cannot be established, writing stops.
+   5. The detected configuration is saved locally only after the replacement succeeds and you select Verified.
+
+7. Backups and limitations
+   1. PGS is currently read-only and does not support replacement.
+   2. Automatic backups are stored under Backups\date\game\account.
+   3. There is no one-click restore. Keep the backup until the game has been verified.
+   4. Xbox cloud synchronization may overwrite local results. Close the game and Xbox app before operating.
+
+8. Troubleshooting
+   1. Warnings and errors remain visible. Select View technical details for the structured explanation and diagnostic information.
+   2. If the tool does not start, confirm that the complete App folder was kept.

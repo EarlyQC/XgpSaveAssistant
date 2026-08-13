@@ -15,7 +15,7 @@
 
 ## 下载与运行
 
-1. 在 GitHub Releases 下载 `XgpSaveAssistant_v1.0.1_win-x64.zip`。
+1. 在 GitHub Releases 下载 `XgpSaveAssistant_v1.0.2_win-x64.zip`。
 2. 完整解压 ZIP，不要只复制其中的启动器。
 3. 双击根目录的 `XgpSaveAssistant.exe`。
 

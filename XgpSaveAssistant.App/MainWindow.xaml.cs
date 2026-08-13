@@ -29,6 +29,7 @@ public sealed partial class MainWindow : Window
 	private readonly GameSaveSourceResolver _sources;
 	private readonly XboxAccountLabelResolver _accountLabels = new();
 	private readonly OperationHistoryStore _operationHistory = new(OperationHistoryStore.DefaultPath);
+	private readonly UpdateService _updateService = new();
 	private readonly ObservableCollection<GameItem> _visibleGames = new();
 	private readonly ObservableCollection<UserItem> _users = new();
 	private readonly ObservableCollection<PreviewItem> _preview = new();
@@ -50,11 +51,14 @@ public sealed partial class MainWindow : Window
 	private int _minimumHeight;
 	private string? _messageDetailsTitle;
 	private string? _messageDetailsDescription;
-	private string? _messageDetailsTechnical;
+	private string? _messageDetailsCause;
+	private string? _messageDetailsAction;
+	private string? _messageDetailsDiagnostic;
 
 	public MainWindow()
 	{
 		InitializeComponent();
+		AppLanguage.Changed += AppLanguage_Changed;
 		RootGrid.AddHandler(UIElement.DragOverEvent, new DragEventHandler(ReplaceArea_DragOver), true);
 		RootGrid.AddHandler(UIElement.DropEvent, new DragEventHandler(ReplaceArea_Drop), true);
 		_successMessageTimer.Tick += SuccessMessageTimer_Tick;
@@ -66,6 +70,7 @@ public sealed partial class MainWindow : Window
 		BackupPathBox.Text = IoExtensions.BackupOutput;
 		Closed += MainWindow_Closed;
 		ConfigureWindow();
+		ApplyLanguage();
 	}
 
 	private void ConfigureWindow()
@@ -120,10 +125,112 @@ public sealed partial class MainWindow : Window
 			return;
 		}
 		await RefreshGamesAsync();
+		_ = CheckForUpdatesAsync(showLatest: false);
+	}
+
+	private void OpenInstructions_Click(object sender, RoutedEventArgs e)
+	{
+		var fileName = AppLanguage.IsChinese ? "使用说明.txt" : "Instructions.txt";
+		var path = Path.Combine(ResolvePackageRoot(), fileName);
+		if (File.Exists(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+		else ShowMessage(AppLanguage.C("找不到使用说明"), AppLanguage.C("当前目录没有使用说明文件。"), InfoBarSeverity.Warning);
+	}
+
+	private async void About_Click(object sender, RoutedEventArgs e)
+	{
+		var content = new StackPanel { Spacing = 8, MaxWidth = 560 };
+		content.Children.Add(new TextBlock
+		{
+			Text = AppLanguage.F("Version: {0}", UpdateService.CurrentVersion.ToString(3)),
+			TextWrapping = TextWrapping.Wrap
+		});
+		content.Children.Add(new TextBlock { Text = AppLanguage.T("About description"), TextWrapping = TextWrapping.Wrap });
+		var github = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
+		github.Children.Add(new TextBlock
+		{
+			Text = AppLanguage.T("GitHub:"),
+			VerticalAlignment = VerticalAlignment.Center
+		});
+		github.Children.Add(new HyperlinkButton
+		{
+			Content = "github.com/EarlyQC/XgpSaveAssistant",
+			NavigateUri = new Uri("https://github.com/EarlyQC/XgpSaveAssistant"),
+			Padding = new Thickness(0),
+			HorizontalAlignment = HorizontalAlignment.Left
+		});
+		content.Children.Add(github);
+		var dialog = new ContentDialog
+		{
+			XamlRoot = RootGrid.XamlRoot,
+			Title = AppLanguage.T("About XGP Save Assistant"),
+			Content = content,
+			CloseButtonText = AppLanguage.T("Close"),
+			DefaultButton = ContentDialogButton.Close
+		};
+		await dialog.ShowAsync();
+	}
+
+	private static string ResolvePackageRoot()
+	{
+		var directory = new DirectoryInfo(AppContext.BaseDirectory);
+		return string.Equals(directory.Name, "App", StringComparison.OrdinalIgnoreCase) && directory.Parent != null
+			? directory.Parent.FullName
+			: directory.FullName;
+	}
+
+	private async void CheckForUpdates_Click(object sender, RoutedEventArgs e)
+	{
+		await CheckForUpdatesAsync(showLatest: true);
+	}
+
+	private async Task CheckForUpdatesAsync(bool showLatest)
+	{
+		if (_busy) return;
+		SetBusy(true, AppLanguage.C("正在检查更新..."));
+		try
+		{
+			var update = await _updateService.CheckAsync();
+			if (update == null || update.Version <= UpdateService.CurrentVersion)
+			{
+				if (showLatest)
+					ShowMessage(AppLanguage.C("检查更新"), AppLanguage.F("Latest version", UpdateService.CurrentVersion.ToString(3)), InfoBarSeverity.Success);
+				return;
+			}
+			if (string.IsNullOrWhiteSpace(update.DownloadUrl))
+			{
+				ShowMessage(AppLanguage.C("发现新版本"), AppLanguage.F("No update package", update.VersionText), InfoBarSeverity.Warning);
+				return;
+			}
+			var content = new StackPanel { Spacing = 10, MaxWidth = 560 };
+			content.Children.Add(new TextBlock { Text = AppLanguage.F("Current version: {0}\nLatest version: {1}", UpdateService.CurrentVersion.ToString(3), update.VersionText), TextWrapping = TextWrapping.Wrap });
+			content.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(update.Notes) ? AppLanguage.T("A new version is available and can be downloaded and installed.") : update.Notes, TextWrapping = TextWrapping.Wrap });
+			var dialog = new ContentDialog
+			{
+				XamlRoot = RootGrid.XamlRoot,
+				Title = AppLanguage.C("发现新版本"),
+				Content = content,
+				PrimaryButtonText = AppLanguage.T("Install update"),
+				CloseButtonText = AppLanguage.T("Later"),
+				DefaultButton = ContentDialogButton.Primary
+			};
+			var result = await dialog.ShowAsync();
+			if (result != ContentDialogResult.Primary) return;
+			SetStatus(AppLanguage.C("正在下载更新..."));
+			await _updateService.DownloadAndLaunchAsync(update);
+		}
+		catch (Exception ex)
+		{
+			if (showLatest) ShowError(AppLanguage.C("检查更新失败"), ex);
+		}
+		finally
+		{
+			SetBusy(false);
+		}
 	}
 
 	private void MainWindow_Closed(object sender, WindowEventArgs args)
 	{
+		AppLanguage.Changed -= AppLanguage_Changed;
 		_successMessageTimer.Stop();
 		ClearPendingPlan();
 		if (_appWindow != null) _appWindow.Changed -= AppWindow_Changed;
@@ -132,7 +239,7 @@ public sealed partial class MainWindow : Window
 	private async Task RefreshGamesAsync()
 	{
 		if (_busy) return;
-		SetBusy(true, "正在扫描游戏...");
+		SetBusy(true, AppLanguage.C("正在扫描游戏..."));
 		HideMessage();
 		try
 		{
@@ -149,7 +256,7 @@ public sealed partial class MainWindow : Window
 
 			var result = await Task.Run(() =>
 			{
-				var catalog = GameCatalog.ReadEffectiveGameCatalog();
+			var catalog = GameCatalog.ReadEffectiveGameCatalog(AppLanguage.Culture);
 				var registered = catalog.Games;
 				var packageNames = InstalledPackageNameCatalog.Load();
 				var saveGames = GameCatalog.DiscoverUserGames(registered, _sources)
@@ -173,16 +280,16 @@ public sealed partial class MainWindow : Window
 			GameCountText.Text = _allGames.Count.ToString();
 			var saveCount = _allGames.Count(x => x.HasLocalSave);
 			SetStatus(_allGames.Count == 0
-				? "未检测到游戏"
-				: $"已检测到 {_allGames.Count} 个游戏，其中 {saveCount} 个有本地存档");
+				? AppLanguage.C("未检测到游戏")
+				: AppLanguage.F("Detected {0} games, {1} with local saves", _allGames.Count, saveCount));
 			if (!string.IsNullOrWhiteSpace(result.Warning))
-				ShowMessage("本机游戏配置异常", result.Warning, InfoBarSeverity.Warning);
+				ShowMessage(AppLanguage.C("本机游戏配置异常"), result.Warning, InfoBarSeverity.Warning);
 			else if (_allGames.Count == 0)
-				ShowMessage("未检测到游戏", "未找到有效的 Xbox 游戏安装或本地存档。", InfoBarSeverity.Informational);
+				ShowMessage(AppLanguage.C("未检测到游戏"), AppLanguage.C("未找到有效的 Xbox 游戏安装或本地存档。"), InfoBarSeverity.Informational);
 		}
 		catch (Exception ex)
 		{
-			ShowError("扫描游戏失败", ex);
+			ShowError(AppLanguage.C("扫描游戏失败"), ex);
 		}
 		finally
 		{
@@ -229,7 +336,7 @@ public sealed partial class MainWindow : Window
 		SelectedGamePackage.Text = samples[0].Package;
 		UpdateSelectedGameStatus(samples[0]);
 		SavePathBox.Text = @"C:\Demo\wgs\00000001_1";
-		TargetCountText.Text = "8 个可导出文件";
+		TargetCountText.Text = AppLanguage.F("{0} exportable files", 8);
 		_preview.Add(new PreviewItem("Profile/ProfileData", ImportPreviewStatus.Replace));
 		_preview.Add(new PreviewItem("SaveGame/Slot01.sav", ImportPreviewStatus.Replace));
 		_preview.Add(new PreviewItem("Settings/UserSettings", ImportPreviewStatus.Keep));
@@ -244,7 +351,7 @@ public sealed partial class MainWindow : Window
 		_exportPreview.Add(new ExportPreviewItem("Profile/PlayerStats"));
 		UpdatePreviewCounts();
 		SourcePathBox.Text = @"D:\Saves\ForzaHorizon5.zip";
-		PreviewHint.Text = "演示预览：尚未写入存档";
+		PreviewHint.Text = AppLanguage.IsChinese ? "演示预览：尚未写入存档" : "Demo preview: nothing has been written";
 		Workspace.Visibility = Visibility.Visible;
 		EmptyState.Visibility = Visibility.Collapsed;
 		_busy = false;
@@ -252,8 +359,75 @@ public sealed partial class MainWindow : Window
 		BrowseSourceButton.IsEnabled = false;
 		ApplyButton.IsEnabled = false;
 		ExportButton.IsEnabled = false;
-		ShowMessage("视觉检查模式", "演示数据不会读取或写入真实存档。", InfoBarSeverity.Informational);
-		SetStatus("视觉检查模式");
+		ShowMessage(AppLanguage.C("视觉检查模式"), AppLanguage.C("演示数据不会读取或写入真实存档。"), InfoBarSeverity.Informational);
+		SetStatus(AppLanguage.C("视觉检查模式"));
+	}
+
+	private void ChineseLanguage_Click(object sender, RoutedEventArgs e) => AppLanguage.Set("zh-CN");
+
+	private void EnglishLanguage_Click(object sender, RoutedEventArgs e) => AppLanguage.Set("en-US");
+
+	private void AppLanguage_Changed(object? sender, EventArgs e)
+	{
+		ApplyLanguage();
+		_packageNames = InstalledPackageNameCatalog.Load();
+		foreach (var game in _allGames) game.ApplyLanguage(_packageNames);
+		ApplyGameFilter();
+		if (GameList.SelectedItem is GameItem selectedGame)
+		{
+			SelectedGameName.Text = selectedGame.Name;
+			UpdateSelectedGameStatus(selectedGame);
+		}
+		if (!string.IsNullOrWhiteSpace(_messageDetailsTitle))
+			HideMessage();
+	}
+
+	private void ApplyLanguage()
+	{
+		Title = AppLanguage.T("XGP Save Assistant");
+		AppTitleText.Text = AppLanguage.T("XGP Save Assistant");
+		AppSubtitleText.Text = AppLanguage.T("Local save management");
+		MessageDetailsButton.Content = AppLanguage.T("View details");
+		MessageActionButton.Content = AppLanguage.T("Verified");
+		DismissMessageButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("Dismiss notification"));
+		RefreshButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("Rescan games"));
+		MoreButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("More"));
+		InstructionsMenuItem.Text = AppLanguage.T("Instructions");
+		CheckUpdatesMenuItem.Text = AppLanguage.T("Check for updates");
+		LanguageMenuItem.Text = AppLanguage.T("Language");
+		ChineseLanguageMenuItem.Text = AppLanguage.IsChinese ? "简体中文 ✓" : "简体中文";
+		EnglishLanguageMenuItem.Text = AppLanguage.IsChinese ? "English" : "English ✓";
+		AboutMenuItem.Text = AppLanguage.T("About");
+		GamesHeadingText.Text = AppLanguage.T("Xbox games");
+		SearchBox.PlaceholderText = AppLanguage.T("Search games or package names");
+		AddPathText.Text = AppLanguage.T("Add WGS path...");
+		EmptyTitleText.Text = AppLanguage.T("Select a game to begin");
+		EmptyDescriptionText.Text = AppLanguage.T("View installation, configuration, and local save status");
+		UserCombo.Header = AppLanguage.T("Save account");
+		ReplaceTab.Header = AppLanguage.T("Replace");
+		ExportTab.Header = AppLanguage.T("Export");
+		SavesTab.Header = AppLanguage.T("Saves and backups");
+		SourcePathBox.PlaceholderText = AppLanguage.T("Select a file or drag in a file/folder");
+		BrowseSourceButton.Content = AppLanguage.T("Select source");
+		ReplaceLabelText.Text = AppLanguage.T("Replace");
+		KeepLabelText.Text = AppLanguage.T("Keep");
+		IgnoreLabelText.Text = AppLanguage.T("Ignore source");
+		PreviewStatusHeaderText.Text = AppLanguage.T("Status");
+		PreviewPathHeaderText.Text = AppLanguage.T("Logical path");
+		ApplyButton.Content = AppLanguage.T("Apply replacement");
+		ExportTitleText.Text = AppLanguage.T("Export current save");
+		ExportDescriptionText.Text = AppLanguage.T("Export does not modify the local save. Keep an original copy before replacing.");
+		ExportButton.Content = AppLanguage.T("Export folder");
+		ExportTypeHeaderText.Text = AppLanguage.T("Type");
+		ExportPathHeaderText.Text = AppLanguage.T("Export path");
+		CurrentSaveTitleText.Text = AppLanguage.T("Current save");
+		OpenSaveButton.Content = AppLanguage.T("Open");
+		BackupTitleText.Text = AppLanguage.T("Automatic backup folder");
+		BackupDescriptionText.Text = AppLanguage.T("A separate backup is created before every write; one-click restore is not available.");
+		OpenBackupsButton.Content = AppLanguage.T("Open");
+		StatusText.Text = AppLanguage.T("Ready");
+		if (string.IsNullOrWhiteSpace(SourcePathBox.Text)) PreviewHint.Text = AppLanguage.T("No source selected");
+		if (string.IsNullOrWhiteSpace(SavePathBox.Text)) SavePathBox.Text = AppLanguage.T("Save not selected");
 	}
 
 	private async void GameList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -268,7 +442,7 @@ public sealed partial class MainWindow : Window
 		}
 
 		var loadSelectedUser = false;
-		SetBusy(true, "正在读取存档账户...");
+		SetBusy(true, AppLanguage.C("正在读取存档账户..."));
 		HideMessage();
 		try
 		{
@@ -287,31 +461,31 @@ public sealed partial class MainWindow : Window
 			UserCombo.SelectedItem = null;
 			_suppressUserSelection = false;
 			SavePathBox.Text = string.Empty;
-			TargetCountText.Text = item.HasLocalSave ? "正在读取本地存档" : "未发现本地存档";
+			TargetCountText.Text = item.HasLocalSave ? AppLanguage.C("正在读取本地存档") : AppLanguage.C("未发现本地存档");
 
 			if (!item.HasLocalSave)
 			{
-				PreviewHint.Text = "尚未发现可用存档";
+				PreviewHint.Text = AppLanguage.C("尚未发现可用存档");
 				if (item.SaveState == LocalSaveState.Invalid)
 				{
 					ShowMessage(
-						"存档结构异常",
+						AppLanguage.C("存档结构异常"),
 						"检测到了 WGS 账户目录，但索引缺失、损坏或没有可读取的存档文件。",
 						InfoBarSeverity.Warning);
-					SetStatus($"{item.Name} 的本地存档结构异常");
+					SetStatus(AppLanguage.F("Save structure is invalid for {0}", item.Name));
 					return;
 				}
 				if (item.IsConfigured)
 					ShowMessage(
-						"游戏已安装，尚未发现存档",
+						AppLanguage.C("游戏已安装，尚未发现存档"),
 						"请先启动游戏并完成一次存档，然后返回刷新。",
 						InfoBarSeverity.Informational);
 				else
 					ShowMessage(
-						"游戏已安装，但尚未配置",
+						AppLanguage.C("游戏已安装，但尚未配置"),
 						"当前 games.json 没有该游戏的配置；生成存档后仍可作为候选项目检测。",
 						InfoBarSeverity.Warning);
-				SetStatus($"{item.Name} 已安装，未发现本地存档");
+				SetStatus(AppLanguage.IsChinese ? $"{item.Name} 已安装，未发现本地存档" : $"{item.Name} is installed, but no local save was found");
 				return;
 			}
 
@@ -325,11 +499,11 @@ public sealed partial class MainWindow : Window
 			UserCombo.SelectedIndex = 0;
 			_suppressUserSelection = false;
 			loadSelectedUser = true;
-			SetStatus($"已读取 {locations.Count} 个存档账户");
+			SetStatus(AppLanguage.F("Read {0} save accounts", locations.Count));
 		}
 		catch (Exception ex)
 		{
-			ShowError("读取存档失败", ex);
+			ShowError(AppLanguage.C("读取存档失败"), ex);
 		}
 		finally
 		{
@@ -349,7 +523,7 @@ public sealed partial class MainWindow : Window
 	{
 		_exportPreview.Clear();
 		if (UserCombo.SelectedItem is not UserItem user || GameList.SelectedItem is not GameItem game) return;
-		SetBusy(true, "正在解析 WGS 结构...");
+		SetBusy(true, AppLanguage.C("正在解析 WGS 结构..."));
 		try
 		{
 			ClearPendingPlan();
@@ -384,55 +558,57 @@ public sealed partial class MainWindow : Window
 			UpdateSelectedGameStatus(game);
 			SavePathBox.Text = context.UserContainer.Dir;
 			var targetCount = context.Containers.Sum(x => x.Files.Count);
-			TargetCountText.Text = $"{targetCount} 个 {context.Source.ToUpperInvariant()} 文件";
+			TargetCountText.Text = AppLanguage.IsChinese
+				? $"{targetCount} 个 {context.Source.ToUpperInvariant()} 文件"
+				: $"{targetCount} {context.Source.ToUpperInvariant()} files";
 			await LoadExportPreviewAsync(context);
 			var operations = GameSaveHandlerRegistry.Resolve(context.Game).GetOperations(context);
 			_supportsBatch = operations.Any(x => x.Definition.Id == "replace-entries");
 			_supportsExport = operations.Any(x => x.Definition.Kind == OperationKind.Export);
 			PreviewHint.Text = _supportsBatch
-				? "尚未选择来源"
-				: structure.RejectionReason ?? "该游戏使用专用处理器，不支持通用替换";
+				? AppLanguage.C("尚未选择来源")
+				: structure.RejectionReason ?? AppLanguage.C("该游戏使用专用处理器，不支持通用替换");
 			if (game.HasPendingVerification)
 				ShowPendingVerification(game);
 			else if (string.Equals(context.Game.SupportStatus, GameSupportStatuses.Unsupported, StringComparison.OrdinalIgnoreCase))
-				ShowMessage("当前游戏不受支持", "配置已明确标记为不支持，未提供导出或替换操作。", InfoBarSeverity.Warning);
+				ShowMessage(AppLanguage.C("当前游戏不受支持"), AppLanguage.C("配置已明确标记为不支持，未提供导出或替换操作。"), InfoBarSeverity.Warning);
 			else if (configurationError != null)
 				ShowMessage(
-					"验证记录有效，但配置更新失败",
-					"内置配置保持原样；请检查本机应用数据目录的写入权限。",
+					AppLanguage.C("验证记录有效，但配置更新失败"),
+					AppLanguage.C("内置配置保持原样；请检查本机应用数据目录的写入权限。"),
 					InfoBarSeverity.Warning,
 					configurationError.Message);
 			else if (configurationNameCanceled)
 				ShowMessage(
-					"尚未更新游戏配置",
-					"确认中英文名称后才能保存本机游戏配置。",
+					AppLanguage.C("尚未更新游戏配置"),
+					AppLanguage.C("确认中英文名称后才能保存本机游戏配置。"),
 					InfoBarSeverity.Warning);
 			else if (!game.IsLocallyVerified &&
 				string.Equals(context.Game.SupportStatus, GameSupportStatuses.Candidate, StringComparison.OrdinalIgnoreCase))
 			{
 				if (_supportsBatch)
 					ShowMessage(
-						"已临时识别存档格式",
-						"当前结果可用于导出；选择替换来源后会再次核对所有安全映射，验证通过前不会保存配置。",
+						AppLanguage.C("已临时识别存档格式"),
+						AppLanguage.C("当前结果可用于导出；选择替换来源后会再次核对所有安全映射，验证通过前不会保存配置。"),
 						InfoBarSeverity.Informational);
 				else
-					ShowMessage("候选结构只读", structure.RejectionReason ?? "当前结构无法建立唯一替换映射。", InfoBarSeverity.Warning);
+					ShowMessage(AppLanguage.C("候选结构只读"), structure.RejectionReason ?? AppLanguage.C("当前结构无法建立唯一替换映射。"), InfoBarSeverity.Warning);
 			}
 			else if (!_supportsBatch)
-				ShowMessage("当前存档只读", "该游戏使用专用处理器，请使用控制台版本完成专用操作。", InfoBarSeverity.Warning);
+				ShowMessage(AppLanguage.C("当前存档只读"), AppLanguage.C("该游戏使用专用处理器，请使用控制台版本完成专用操作。"), InfoBarSeverity.Warning);
 			else if (!game.IsLocallyVerified &&
 				string.Equals(context.Game.SupportStatus, GameSupportStatuses.Untested, StringComparison.OrdinalIgnoreCase))
-				ShowMessage("配置尚未验证", "可以继续使用现有功能；请保留自动备份并在游戏中检查结果。", InfoBarSeverity.Warning);
+				ShowMessage(AppLanguage.C("配置尚未验证"), AppLanguage.C("可以继续使用现有功能；请保留自动备份并在游戏中检查结果。"), InfoBarSeverity.Warning);
 			else if (promotedConfiguration != null)
-				ShowMessage("已更新游戏配置", "本机验证结果已持久保存，后续版本会自动读取。", InfoBarSeverity.Success);
-			SetStatus($"已加载 {targetCount} 个存档文件");
+				ShowMessage(AppLanguage.C("已更新游戏配置"), AppLanguage.C("本机验证结果已持久保存，后续版本会自动读取。"), InfoBarSeverity.Success);
+		SetStatus(AppLanguage.F("Loaded {0} save files", targetCount));
 		}
 		catch (Exception ex)
 		{
 			_context = null;
 			_supportsBatch = false;
 			_supportsExport = false;
-			ShowError("解析存档失败", ex);
+			ShowError(AppLanguage.C("解析存档失败"), ex);
 		}
 		finally
 		{
@@ -468,7 +644,7 @@ public sealed partial class MainWindow : Window
 
 			if (!ReferenceEquals(_context, context)) return;
 			foreach (var outputName in outputNames) _exportPreview.Add(new ExportPreviewItem(outputName));
-			TargetCountText.Text = $"{outputNames.Count} 个可导出文件";
+			TargetCountText.Text = AppLanguage.F("{0} exportable files", outputNames.Count);
 		}
 		catch
 		{
@@ -497,7 +673,7 @@ public sealed partial class MainWindow : Window
 		e.AcceptedOperation = canAccept ? DataPackageOperation.Copy : DataPackageOperation.None;
 		if (canAccept)
 		{
-			e.DragUIOverride.Caption = "释放以生成替换预览";
+			e.DragUIOverride.Caption = AppLanguage.C("释放以生成替换预览");
 			e.DragUIOverride.IsCaptionVisible = true;
 			e.DragUIOverride.IsContentVisible = true;
 			e.DragUIOverride.IsGlyphVisible = true;
@@ -515,7 +691,7 @@ public sealed partial class MainWindow : Window
 			var sourcePath = await TryGetDroppedSourceAsync(e.DataView);
 			if (sourcePath == null)
 			{
-				ShowError("无法导入来源", new InvalidDataException("请只拖入一个文件或文件夹。"));
+				ShowError(AppLanguage.C("无法导入来源"), new InvalidDataException(AppLanguage.C("请只拖入一个文件或文件夹。")));
 				return;
 			}
 
@@ -523,7 +699,7 @@ public sealed partial class MainWindow : Window
 		}
 		catch (Exception ex)
 		{
-			ShowError("无法导入来源", ex);
+			ShowError(AppLanguage.C("无法导入来源"), ex);
 		}
 	}
 
@@ -550,11 +726,11 @@ public sealed partial class MainWindow : Window
 			.FirstOrDefault(x => x.Definition.Id == "replace-entries");
 		if (operation == null)
 		{
-			ShowError("无法替换", new NotSupportedException("当前游戏没有通用替换操作。"));
+			ShowError(AppLanguage.C("无法替换"), new NotSupportedException(AppLanguage.C("当前游戏没有通用替换操作。")));
 			return;
 		}
 
-		SetBusy(true, "正在匹配目标文件...");
+		SetBusy(true, AppLanguage.C("正在匹配目标文件..."));
 		ClearPendingPlan();
 		SourcePathBox.Text = sourcePath;
 		try
@@ -601,7 +777,7 @@ public sealed partial class MainWindow : Window
 				{
 					prepared.workspace.Dispose();
 					throw new InvalidDataException(
-						assessment.RejectionReason ?? "来源辅助识别结果无法应用到当前 WGS 结构。");
+						assessment.RejectionReason ?? AppLanguage.C("来源辅助识别结果无法应用到当前 WGS 结构。"));
 				}
 
 				context = detectedContext;
@@ -617,14 +793,14 @@ public sealed partial class MainWindow : Window
 			foreach (var entry in prepared.plan.Preview ?? Array.Empty<ImportPreviewEntry>())
 				_preview.Add(new PreviewItem(entry));
 			UpdatePreviewCounts();
-			PreviewHint.Text = $"已自动识别并匹配 {prepared.plan.Mutations.Count} 个目标文件";
-			ShowMessage("预览已生成", "已结合来源文件核对存档格式；尚未写入，请检查替换、保留和忽略来源的数量。", InfoBarSeverity.Success);
-			SetStatus("预览已生成，尚未写入存档");
+			PreviewHint.Text = AppLanguage.F("Automatically detected and matched {0} target files", prepared.plan.Mutations.Count);
+			ShowMessage(AppLanguage.C("预览已生成"), AppLanguage.C("已结合来源文件核对存档格式；尚未写入，请检查替换、保留和忽略来源的数量。"), InfoBarSeverity.Success);
+			SetStatus(AppLanguage.C("预览已生成，尚未写入存档"));
 		}
 		catch (Exception ex)
 		{
 			ResetPreview();
-			ShowError("无法生成替换预览", ex);
+			ShowError(AppLanguage.C("无法生成替换预览"), ex);
 		}
 		finally
 		{
@@ -638,14 +814,16 @@ public sealed partial class MainWindow : Window
 		var replaceCount = _pendingPlan.Mutations.Count;
 		var keepCount = _pendingPlan.Preview?.Count(x => x.Status == ImportPreviewStatus.Keep) ?? 0;
 		var confirmed = await ConfirmAsync(
-			"确认替换",
-			$"将替换 {replaceCount} 个文件，并保留 {keepCount} 个现有文件。\n\n继续前请关闭游戏和 Xbox 应用。",
-			"继续替换");
+			AppLanguage.T("Confirm replacement"),
+			AppLanguage.IsChinese
+				? $"将替换 {replaceCount} 个文件，并保留 {keepCount} 个现有文件。\n\n继续前请关闭游戏和 Xbox 应用。"
+				: $"Replace {replaceCount} files and keep {keepCount} existing files.\n\nClose the game and Xbox app before continuing.",
+			AppLanguage.T("Continue replacement"));
 		if (!confirmed) return;
 
 		var context = _context;
 		var plan = _pendingPlan;
-		SetBusy(true, "正在备份并替换存档...");
+		SetBusy(true, AppLanguage.C("正在备份并替换存档..."));
 		try
 		{
 			var result = await Task.Run(() => new OperationExecutor(_repository).ExecuteImport(context, plan));
@@ -668,20 +846,22 @@ public sealed partial class MainWindow : Window
 					HandlerArgs: context.Game.HandlerArgs));
 				UpdateSelectedGameStatus(selectedGame);
 			}
-			SetStatus($"已替换 {result.AffectedFiles} 个文件");
-			await ShowDialogAsync("操作完成", $"已替换 {result.AffectedFiles} 个文件。\n\n备份位置：\n{result.BackupPath}");
+		SetStatus(AppLanguage.F("Replaced {0} files", result.AffectedFiles));
+		await ShowDialogAsync(AppLanguage.C("操作完成"), AppLanguage.IsChinese
+			? $"已替换 {result.AffectedFiles} 个文件。\n\n备份位置：\n{result.BackupPath}"
+			: $"Replaced {result.AffectedFiles} files.\n\nBackup location:\n{result.BackupPath}");
 			ClearPendingPlan();
 			SourcePathBox.Text = string.Empty;
 			ShowMessage(
-				"替换完成，待游戏内验证",
-				historySaved
-					? "最近操作已记录。请启动游戏检查存档，并保留本次自动备份。"
-					: "请启动游戏检查存档；本次替换历史未能保存，但不影响已经完成的替换。",
+				AppLanguage.C("替换完成，待游戏内验证"),
+					historySaved
+					? AppLanguage.C("最近操作已记录。请启动游戏检查存档，并保留本次自动备份。")
+					: AppLanguage.C("请启动游戏检查存档；本次替换历史未能保存，但不影响已经完成的替换。"),
 				historySaved ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
 		}
 		catch (Exception ex)
 		{
-			ShowError("替换失败", ex);
+			ShowError(AppLanguage.C("替换失败"), ex);
 		}
 		finally
 		{
@@ -698,16 +878,16 @@ public sealed partial class MainWindow : Window
 		var operation = FindExportOperation(context);
 		if (operation == null)
 		{
-			ShowError("无法导出", new NotSupportedException("当前游戏没有可用的导出操作。"));
+			ShowError(AppLanguage.C("无法导出"), new NotSupportedException(AppLanguage.C("当前游戏没有可用的导出操作。")));
 			return;
 		}
 		if (operation.GetParameters(context).Count > 0)
 		{
-			ShowError("无法导出", new NotSupportedException("该游戏需要专用导出参数，请使用控制台版本。"));
+			ShowError(AppLanguage.C("无法导出"), new NotSupportedException(AppLanguage.C("该游戏需要专用导出参数，请使用控制台版本。")));
 			return;
 		}
 
-		SetBusy(true, "正在导出存档...");
+		SetBusy(true, AppLanguage.C("正在导出存档..."));
 		try
 		{
 			var result = await Task.Run(async () =>
@@ -720,12 +900,14 @@ public sealed partial class MainWindow : Window
 					CancellationToken.None);
 				return new OperationExecutor(_repository).ExecuteExport(plan, destination);
 			});
-			SetStatus($"已导出 {result.AffectedFiles} 个文件");
-			await ShowDialogAsync("导出完成", $"已导出 {result.AffectedFiles} 个文件。\n\n位置：\n{result.OutputPath}");
+		SetStatus(AppLanguage.F("Exported {0} files", result.AffectedFiles));
+		await ShowDialogAsync(AppLanguage.C("导出完成"), AppLanguage.IsChinese
+			? $"已导出 {result.AffectedFiles} 个文件。\n\n位置：\n{result.OutputPath}"
+			: $"Exported {result.AffectedFiles} files.\n\nLocation:\n{result.OutputPath}");
 		}
 		catch (Exception ex)
 		{
-			ShowError("导出失败", ex);
+			ShowError(AppLanguage.C("导出失败"), ex);
 		}
 		finally
 		{
@@ -744,12 +926,12 @@ public sealed partial class MainWindow : Window
 
 		GameItem? selectedItem = null;
 		var previousOverrideWgsPath = _repository.OverrideWgsPath;
-		SetBusy(true, "正在添加 WGS 路径...");
+		SetBusy(true, AppLanguage.C("正在添加 WGS 路径..."));
 		try
 		{
 			_repository.OverrideWgsPath = path;
 			var discoveredGame = await Task.Run(() => _repository.DiscoverGameInfoFromPath(path, _registeredGames))
-				?? throw new InvalidDataException("无法识别这个 WGS 路径。");
+				?? throw new InvalidDataException(AppLanguage.C("无法识别这个 WGS 路径。"));
 			var game = GameDisplayNameResolver.ResolveUnregistered(discoveredGame, _packageNames.Find);
 			var item = new GameItem(
 				game,
@@ -766,7 +948,7 @@ public sealed partial class MainWindow : Window
 		catch (Exception ex)
 		{
 			_repository.OverrideWgsPath = previousOverrideWgsPath;
-			ShowError("添加 WGS 路径失败", ex);
+			ShowError(AppLanguage.C("添加 WGS 路径失败"), ex);
 		}
 		finally
 		{
@@ -826,7 +1008,7 @@ public sealed partial class MainWindow : Window
 	{
 		_preview.Clear();
 		UpdatePreviewCounts();
-		PreviewHint.Text = "尚未生成有效预览";
+		PreviewHint.Text = AppLanguage.C("尚未生成有效预览");
 	}
 
 	private void ClearPendingPlan()
@@ -866,29 +1048,35 @@ public sealed partial class MainWindow : Window
 
 	private void ShowMessage(string title, string message, InfoBarSeverity severity)
 	{
-		ShowMessage(title, message, severity, null);
+		ShowMessageCore(title, message, severity, null);
 	}
 
 	private void ShowError(string title, Exception exception)
 	{
 		SetErrorStatus(title);
-		var description = LocalizeError(exception);
-		var technicalDetails = NormalizeMessage(description).Equals(
-			NormalizeMessage(exception.Message), StringComparison.OrdinalIgnoreCase)
-			? null
-			: exception.Message;
-		ShowMessage(title, description, InfoBarSeverity.Error, technicalDetails);
+		var details = DescribeError(exception);
+		ShowMessageCore(title, details.Summary, InfoBarSeverity.Error, details);
 	}
 
 	private void ShowMessage(string title, string message, InfoBarSeverity severity, string? technicalDetails)
 	{
+		var details = technicalDetails == null
+			? null
+			: new ErrorPresentation(message, message, AppLanguage.C("当前操作未完成。"), AppLanguage.C("请根据问题说明检查后重试。"), technicalDetails);
+		ShowMessageCore(title, message, severity, details);
+	}
+
+	private void ShowMessageCore(string title, string message, InfoBarSeverity severity, ErrorPresentation? details)
+	{
 		_successMessageTimer.Stop();
 		var summary = NormalizeMessage(message);
 		MessageSummaryText.Text = $"{title}：{summary}";
-		_messageDetailsTitle = technicalDetails == null ? null : title;
-		_messageDetailsDescription = technicalDetails == null ? null : message;
-		_messageDetailsTechnical = technicalDetails;
-		MessageDetailsButton.Visibility = technicalDetails == null ? Visibility.Collapsed : Visibility.Visible;
+		_messageDetailsTitle = details == null ? null : title;
+		_messageDetailsDescription = details?.Description;
+		_messageDetailsCause = details?.Cause;
+		_messageDetailsAction = details?.Action;
+		_messageDetailsDiagnostic = details?.Diagnostic;
+		MessageDetailsButton.Visibility = details == null ? Visibility.Collapsed : Visibility.Visible;
 		MessageActionButton.Visibility = Visibility.Collapsed;
 		ApplyMessageSeverity(severity);
 		MessagePanel.Visibility = Visibility.Visible;
@@ -931,7 +1119,9 @@ public sealed partial class MainWindow : Window
 		MessageActionButton.Visibility = Visibility.Collapsed;
 		_messageDetailsTitle = null;
 		_messageDetailsDescription = null;
-		_messageDetailsTechnical = null;
+		_messageDetailsCause = null;
+		_messageDetailsAction = null;
+		_messageDetailsDiagnostic = null;
 	}
 
 	private void DismissMessage_Click(object sender, RoutedEventArgs e)
@@ -949,10 +1139,10 @@ public sealed partial class MainWindow : Window
 	private void ShowPendingVerification(GameItem game)
 	{
 		ShowMessage(
-			"最近替换待验证",
-			"请确认游戏能够正常读取替换后的存档，再标记验证通过。",
+			AppLanguage.C("最近替换待验证"),
+			AppLanguage.C("请确认游戏能够正常读取替换后的存档，再标记验证通过。"),
 			InfoBarSeverity.Warning);
-		MessageActionButton.Content = "验证通过";
+		MessageActionButton.Content = AppLanguage.T("Verified");
 		MessageActionButton.Visibility = Visibility.Visible;
 	}
 
@@ -969,33 +1159,35 @@ public sealed partial class MainWindow : Window
 		var verifiedAt = DateTimeOffset.UtcNow;
 		if (!_operationHistory.TryMarkReplacementVerified(game.Package, fingerprint, verifiedAt))
 		{
-			ShowMessage("无法保存验证状态", "替换记录不存在或本机验证状态无法写入。", InfoBarSeverity.Warning);
+			ShowMessage(AppLanguage.C("无法保存验证状态"), AppLanguage.C("替换记录不存在或本机验证状态无法写入。"), InfoBarSeverity.Warning);
 			return;
 		}
 
 		game.MarkReplacementVerified(fingerprint, verifiedAt);
-		SetBusy(true, "正在保存本机游戏配置...");
+		SetBusy(true, AppLanguage.C("正在保存本机游戏配置..."));
 		try
 		{
 			var update = await PromoteVerifiedConfigurationAsync(game, names);
 			if (_context != null) _context = _context with { Game = update.Game };
 			UpdateSelectedGameStatus(game);
-			SetStatus(update.Persisted
-				? $"已验证并保存 {game.Name} 的本机配置"
-				: $"已验证 {game.Name}");
+			SetStatus(AppLanguage.IsChinese
+				? (update.Persisted ? $"已验证并保存 {game.Name} 的本机配置" : $"已验证 {game.Name}")
+				: (update.Persisted ? $"Verified and saved local configuration for {game.Name}" : $"Verified {game.Name}"));
 			ShowMessage(
-				update.Persisted ? "已验证并保存配置" : "验证状态已保存",
+				update.Persisted ? AppLanguage.C("已验证并保存配置") : AppLanguage.C("验证状态已保存"),
 				update.Persisted
-					? $"本机游戏配置已{(update.Added ? "新增" : "更新")}，后续版本会自动读取。"
-					: "该游戏已有内置配置，无需重复保存。",
+					? AppLanguage.IsChinese
+						? $"本机游戏配置已{(update.Added ? "新增" : "更新")}，后续版本会自动读取。"
+						: $"The local game configuration was {(update.Added ? "added" : "updated")} and will be read automatically by later versions."
+					: AppLanguage.C("该游戏已有内置配置，无需重复保存。"),
 				InfoBarSeverity.Success);
 		}
 		catch (Exception ex)
 		{
 			UpdateSelectedGameStatus(game);
 			ShowMessage(
-				"验证已保存，但本机配置保存失败",
-				"内置配置保持原样；请检查本机应用数据目录的写入权限。",
+				AppLanguage.C("验证已保存，但本机配置保存失败"),
+				AppLanguage.C("内置配置保持原样；请检查本机应用数据目录的写入权限。"),
 				InfoBarSeverity.Warning,
 				ex.Message);
 		}
@@ -1057,16 +1249,16 @@ public sealed partial class MainWindow : Window
 				: localizedNames?.English ?? (hasChineseCharacters ? string.Empty : detectedName);
 		var chineseBox = new TextBox
 		{
-			Header = "中文名称",
+			Header = AppLanguage.T("Chinese name"),
 			Text = chineseName,
-			PlaceholderText = "请输入中文名称",
+			PlaceholderText = AppLanguage.T("Enter Chinese name"),
 			CornerRadius = new CornerRadius(7)
 		};
 		var englishBox = new TextBox
 		{
-			Header = "英文名称",
+			Header = AppLanguage.T("English name"),
 			Text = englishName,
-			PlaceholderText = "请输入英文名称",
+			PlaceholderText = AppLanguage.T("Enter English name"),
 			CornerRadius = new CornerRadius(7)
 		};
 		var content = new StackPanel { Spacing = 12, MinWidth = 360 };
@@ -1081,10 +1273,10 @@ public sealed partial class MainWindow : Window
 		var dialog = new ContentDialog
 		{
 			XamlRoot = RootGrid.XamlRoot,
-			Title = "确认游戏名称",
+			Title = AppLanguage.T("Confirm game name"),
 			Content = content,
-			PrimaryButtonText = "保存配置",
-			CloseButtonText = "取消",
+			PrimaryButtonText = AppLanguage.T("Save configuration"),
+			CloseButtonText = AppLanguage.T("Cancel"),
 			DefaultButton = ContentDialogButton.Primary
 		};
 		void UpdatePrimaryButton(object sender, TextChangedEventArgs args) =>
@@ -1105,28 +1297,17 @@ public sealed partial class MainWindow : Window
 
 	private async void MessageDetails_Click(object sender, RoutedEventArgs e)
 	{
-		if (string.IsNullOrWhiteSpace(_messageDetailsTechnical)) return;
+		if (string.IsNullOrWhiteSpace(_messageDetailsDescription)) return;
 
 		var content = new StackPanel { Spacing = 12, MaxWidth = 620 };
-		content.Children.Add(new TextBlock { Text = "问题说明", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+		content.Children.Add(new TextBlock { Text = AppLanguage.T("Problem description"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
 		content.Children.Add(new TextBlock
 		{
 			Text = _messageDetailsDescription ?? string.Empty,
 			TextWrapping = TextWrapping.Wrap,
 			IsTextSelectionEnabled = true
 		});
-		content.Children.Add(new TextBlock
-		{
-			Text = "技术信息",
-			FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-			Margin = new Thickness(0, 6, 0, 0)
-		});
-		content.Children.Add(new TextBlock
-		{
-			Text = _messageDetailsTechnical,
-			TextWrapping = TextWrapping.Wrap,
-			IsTextSelectionEnabled = true
-		});
+		AddDetailsSection(content, AppLanguage.T("Suggested action"), _messageDetailsAction);
 
 		var scrollViewer = new ScrollViewer
 		{
@@ -1138,12 +1319,29 @@ public sealed partial class MainWindow : Window
 		var dialog = new ContentDialog
 		{
 			XamlRoot = RootGrid.XamlRoot,
-			Title = _messageDetailsTitle ?? "技术详情",
+			Title = _messageDetailsTitle ?? AppLanguage.T("Technical details"),
 			Content = scrollViewer,
-			CloseButtonText = "关闭",
+			CloseButtonText = AppLanguage.T("Close"),
 			DefaultButton = ContentDialogButton.Close
 		};
 		await dialog.ShowAsync();
+	}
+
+	private static void AddDetailsSection(StackPanel content, string heading, string? text)
+	{
+		if (string.IsNullOrWhiteSpace(text)) return;
+		content.Children.Add(new TextBlock
+		{
+			Text = heading,
+			FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+			Margin = new Thickness(0, 6, 0, 0)
+		});
+		content.Children.Add(new TextBlock
+		{
+			Text = text,
+			TextWrapping = TextWrapping.Wrap,
+			IsTextSelectionEnabled = true
+		});
 	}
 
 	private UserItem CreateUserItem(UserContainerFolder location) =>
@@ -1158,34 +1356,57 @@ public sealed partial class MainWindow : Window
 			: Visibility.Visible;
 	}
 
-	private static string LocalizeError(Exception exception)
+	private static ErrorPresentation DescribeError(Exception exception)
 	{
 		if (exception.Message.Equals("No user container found, directory is not on wgs format", StringComparison.OrdinalIgnoreCase))
-			return "尚未找到可用存档，请先启动游戏并完成一次存档。";
+			return new(AppLanguage.C("尚未找到可用存档"), AppLanguage.C("当前游戏目录中没有可读取的 WGS 存档。"), AppLanguage.C("游戏尚未创建存档，或当前选择的目录不是有效的 WGS 账户目录。"), AppLanguage.C("启动游戏并完成一次存档，然后重新扫描。"), null);
 
 		if (exception.Message.StartsWith("Duplicate export path:", StringComparison.OrdinalIgnoreCase) ||
 			exception.Message.StartsWith("Duplicate mapped output path:", StringComparison.OrdinalIgnoreCase))
 		{
-			return "多个存档文件被映射到了同一路径。请确认 games.json 中已包含当前游戏的正确处理器配置。";
+			return new(AppLanguage.C("存档路径存在冲突"), AppLanguage.C("多个存档文件被映射到了同一个输出路径，操作已停止。"), AppLanguage.C("当前游戏配置或自动识别结果无法唯一确定文件位置。"), AppLanguage.C("请重新扫描；如果问题持续出现，需要校正该游戏的存档配置。"), ExtractDiagnosticValue(exception.Message));
 		}
 
 		if (exception.Message.StartsWith("Batch source file must be a ZIP archive:", StringComparison.OrdinalIgnoreCase))
-			return "所选文件不是有效的 ZIP 压缩包。请选择 ZIP 文件，或将存档文件夹拖入替换区域。";
+			return new(AppLanguage.C("所选文件格式不支持"), AppLanguage.C("当前批量来源不是有效的 ZIP 压缩包。"), AppLanguage.C("批量导入仅能读取 ZIP 或保留目录结构的文件夹。"), AppLanguage.C("请选择 ZIP 文件，或直接选择对应的存档文件夹。"), ExtractDiagnosticValue(exception.Message));
 
 		if (exception.Message.StartsWith("Single source file does not match", StringComparison.OrdinalIgnoreCase))
-			return "该文件名与当前存档的任何目标路径都不匹配。请选择名称对应的存档文件、文件夹或 ZIP。";
+			return new(AppLanguage.C("所选文件无法匹配当前存档"), AppLanguage.C("软件没有在当前游戏的 WGS 存档中找到与该文件对应的位置。"), AppLanguage.C("该文件可能不是存档文件、属于其他游戏，或文件名与目标存档结构不一致。"), AppLanguage.C("请选择该游戏实际导出的存档文件；包含多个文件时，建议选择完整文件夹或 ZIP。"), AppLanguage.F("Source file: {0}", ExtractDiagnosticValue(exception.Message)));
 
 		if (exception.Message.StartsWith("Single source file name is ambiguous", StringComparison.OrdinalIgnoreCase))
-			return "当前存档中有多个同名目标，无法自动判断替换位置。请使用保留目录结构的文件夹或 ZIP。";
+			return new(AppLanguage.C("无法确定文件的替换位置"), AppLanguage.C("当前存档中存在多个可匹配的同名文件，软件无法安全选择目标。"), AppLanguage.C("单个文件缺少原始目录信息，匹配结果不唯一。"), AppLanguage.C("请使用保留原始目录结构的文件夹或 ZIP。"), AppLanguage.F("Source file: {0}", ExtractDiagnosticValue(exception.Message)));
 
 		if (exception.Message.StartsWith("No unique source-assisted WGS mapping", StringComparison.OrdinalIgnoreCase))
-			return "来源文件无法与当前 XGP 存档建立可靠对应关系，请确认来源属于同一游戏并保留原始文件名。";
+			return new(AppLanguage.C("无法识别来源存档结构"), AppLanguage.C("来源文件无法与当前 XGP 存档建立唯一对应关系。"), AppLanguage.C("来源可能不属于当前游戏，或缺少用于识别的原始文件名和目录结构。"), AppLanguage.C("确认来源属于同一游戏，并选择完整存档文件夹或 ZIP。"), ExtractDiagnosticValue(exception.Message));
 
 		if (exception.Message.StartsWith("The selected source matches multiple WGS mappings", StringComparison.OrdinalIgnoreCase))
-			return "来源文件可以对应多个 XGP 存档位置，当前无法安全确定目标，因此没有执行写入。";
+			return new(AppLanguage.C("来源存档存在多个匹配结果"), AppLanguage.C("软件无法唯一确定来源文件应写入的 WGS 位置，因此没有执行写入。"), AppLanguage.C("当前来源结构可以对应多个候选位置。"), AppLanguage.C("请保留来源的完整目录结构后重新选择，或使用该游戏已验证的配置。"), ExtractDiagnosticValue(exception.Message));
 
-		return exception.Message;
+		var description = NormalizeMessage(exception.Message);
+		return new(
+			AppLanguage.C("操作未完成"),
+			AppLanguage.IsChinese
+				? (string.IsNullOrWhiteSpace(description) ? AppLanguage.C("软件遇到未识别的问题，操作已停止。") : description)
+				: (string.IsNullOrWhiteSpace(description) ? "The software encountered an unclassified problem and stopped." : description),
+			AppLanguage.C("当前错误尚未归类，无法自动给出确定原因。"),
+			AppLanguage.C("确认所选游戏、账户和来源文件后重试；问题持续出现时请保留诊断信息。"),
+			exception.GetType().Name);
 	}
+
+	private static string ExtractDiagnosticValue(string message)
+	{
+		var separator = message.IndexOf(':');
+		return separator >= 0 && separator + 1 < message.Length
+			? message[(separator + 1)..].Trim()
+			: message.Trim();
+	}
+
+	private sealed record ErrorPresentation(
+		string Summary,
+		string Description,
+		string Cause,
+		string Action,
+		string? Diagnostic);
 
 	private async Task<bool> ConfirmAsync(string title, string message, string primaryButton)
 	{
@@ -1195,7 +1416,7 @@ public sealed partial class MainWindow : Window
 			Title = title,
 			Content = message,
 			PrimaryButtonText = primaryButton,
-			CloseButtonText = "取消",
+			CloseButtonText = AppLanguage.T("Cancel"),
 			DefaultButton = ContentDialogButton.Close
 		};
 		return await dialog.ShowAsync() == ContentDialogResult.Primary;
@@ -1208,7 +1429,7 @@ public sealed partial class MainWindow : Window
 			XamlRoot = RootGrid.XamlRoot,
 			Title = title,
 			Content = message,
-			CloseButtonText = "完成",
+			CloseButtonText = AppLanguage.T("Done"),
 			DefaultButton = ContentDialogButton.Close
 		};
 		await dialog.ShowAsync();
@@ -1256,17 +1477,17 @@ public sealed partial class MainWindow : Window
 		{
 			get
 			{
-				if (SaveState == LocalSaveState.Invalid) return "存档异常";
-				if (!HasLocalSave) return "未发现存档";
+				if (SaveState == LocalSaveState.Invalid) return AppLanguage.C("存档异常");
+				if (!HasLocalSave) return AppLanguage.C("未发现存档");
 				if (string.Equals(Game.SupportStatus, GameSupportStatuses.Unsupported, StringComparison.OrdinalIgnoreCase))
-					return "不支持";
-				if (HasPendingVerification) return "待游戏验证";
+					return AppLanguage.C("不支持");
+				if (HasPendingVerification) return AppLanguage.C("待游戏验证");
 				if (IsLocallyVerified) return string.Empty;
-				if (!IsConfigured) return "未配置";
+				if (!IsConfigured) return AppLanguage.C("未配置");
 				if (string.Equals(Game.SupportStatus, GameSupportStatuses.Candidate, StringComparison.OrdinalIgnoreCase))
-					return "候选配置";
+					return AppLanguage.C("候选配置");
 				if (string.Equals(Game.SupportStatus, GameSupportStatuses.Untested, StringComparison.OrdinalIgnoreCase))
-					return "配置未验证";
+					return AppLanguage.C("配置未验证");
 				return string.Empty;
 			}
 		}
@@ -1277,22 +1498,22 @@ public sealed partial class MainWindow : Window
 				var source = string.Equals(Game.Source, "pgs", StringComparison.OrdinalIgnoreCase) ? "PGS" : "WGS";
 				var save = SaveState switch
 				{
-					LocalSaveState.Available => "已有存档",
-					LocalSaveState.Invalid => "存档异常",
-					_ => "未生成存档"
+					LocalSaveState.Available => AppLanguage.C("已有存档"),
+					LocalSaveState.Invalid => AppLanguage.C("存档异常"),
+					_ => AppLanguage.C("未生成存档")
 				};
 				return $"{source} · {save}";
 			}
 		}
 
-		public string ConfigStatusLabel => IsLocallyVerified ? "本机已验证" : Game.SupportStatus.ToLowerInvariant() switch
+		public string ConfigStatusLabel => IsLocallyVerified ? AppLanguage.C("本机已验证") : Game.SupportStatus.ToLowerInvariant() switch
 		{
-			GameSupportStatuses.Candidate when !IsConfigured => "未配置",
-			GameSupportStatuses.Candidate => "候选配置",
-			GameSupportStatuses.Untested => "配置未验证",
-			GameSupportStatuses.Verified => "配置已验证",
-			GameSupportStatuses.Unsupported => "配置不支持",
-			_ => $"配置 {Game.SupportStatus}"
+			GameSupportStatuses.Candidate when !IsConfigured => AppLanguage.C("未配置"),
+			GameSupportStatuses.Candidate => AppLanguage.C("候选配置"),
+			GameSupportStatuses.Untested => AppLanguage.C("配置未验证"),
+			GameSupportStatuses.Verified => AppLanguage.C("配置已验证"),
+			GameSupportStatuses.Unsupported => AppLanguage.C("配置不支持"),
+			_ => AppLanguage.IsChinese ? $"配置 {Game.SupportStatus}" : $"Configuration {Game.SupportStatus}"
 		};
 
 		public string DetailStatusLabel
@@ -1301,7 +1522,7 @@ public sealed partial class MainWindow : Window
 			{
 				return LastReplacement == null
 					? string.Empty
-					: $"最近替换：{LastReplacement.CompletedAtUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
+					: AppLanguage.F("Recently replaced: {0}", LastReplacement.CompletedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm", AppLanguage.Culture));
 			}
 		}
 
@@ -1343,6 +1564,15 @@ public sealed partial class MainWindow : Window
 			NotifyStatusChanged();
 		}
 
+		public void ApplyLanguage(InstalledPackageNameCatalog packageNames)
+		{
+			Game = IsConfigured
+				? GameDisplayNameResolver.ResolveConfigured(Game, AppLanguage.Culture)
+				: GameDisplayNameResolver.ResolveUnregistered(Game, packageNames.Find);
+			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
+			NotifyStatusChanged();
+		}
+
 		private void NotifyStatusChanged()
 		{
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SummaryStatusLabel)));
@@ -1372,7 +1602,7 @@ public sealed partial class MainWindow : Window
 			{
 				var extension = Path.GetExtension(OutputName);
 				return string.IsNullOrWhiteSpace(extension)
-					? "文件"
+					? AppLanguage.C("文件")
 					: extension.TrimStart('.').ToUpperInvariant();
 			}
 		}
@@ -1384,9 +1614,9 @@ public sealed partial class MainWindow : Window
 
 		public string StatusLabel => Status switch
 		{
-			ImportPreviewStatus.Replace => "替换",
-			ImportPreviewStatus.Keep => "保留",
-			ImportPreviewStatus.Ignore => "忽略",
+			ImportPreviewStatus.Replace => AppLanguage.C("替换"),
+			ImportPreviewStatus.Keep => AppLanguage.C("保留"),
+			ImportPreviewStatus.Ignore => AppLanguage.C("忽略"),
 			_ => Status.ToString()
 		};
 

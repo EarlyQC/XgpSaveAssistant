@@ -40,7 +40,7 @@ internal sealed class InstalledPackageNameCatalog
 					packages.Add(new InstalledPackageDescriptor(
 						package.Id.FullName,
 						familyName,
-						localizedNames.Preferred(CultureInfo.CurrentUICulture) ?? displayName));
+						localizedNames.Preferred(AppLanguage.Culture) ?? displayName));
 				}
 				catch
 				{
@@ -63,7 +63,7 @@ internal sealed class InstalledPackageNameCatalog
 	{
 		var familyName = (packageIdentifier ?? string.Empty).Split('!', 2)[0].Trim();
 		return _names.TryGetValue(familyName, out var names)
-			? names.Preferred(CultureInfo.CurrentUICulture)
+			? names.Preferred(AppLanguage.Culture)
 			: null;
 	}
 

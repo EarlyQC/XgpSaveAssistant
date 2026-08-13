@@ -13,6 +13,7 @@ public partial class App : Application
 
 	protected override void OnLaunched(LaunchActivatedEventArgs args)
 	{
+		AppLanguage.Initialize();
 		_window = new MainWindow();
 		_window.Activate();
 	}
