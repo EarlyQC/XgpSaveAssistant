@@ -46,6 +46,11 @@ public sealed partial class MainWindow : Window
 	private bool _suppressUserSelection;
 	private bool _supportsBatch;
 	private bool _supportsExport;
+	private bool _updateActionPending;
+	private AppUpdateInfo? _availableUpdate;
+	private string? _downloadedInstallerPath;
+	private CancellationTokenSource? _updateDownloadCancellation;
+	private bool _updateDownloadCompleted;
 	private bool _enforcingMinimumSize;
 	private int _minimumWidth;
 	private int _minimumHeight;
@@ -131,7 +136,7 @@ public sealed partial class MainWindow : Window
 	private void OpenInstructions_Click(object sender, RoutedEventArgs e)
 	{
 		var fileName = AppLanguage.IsChinese ? "使用说明.txt" : "Instructions.txt";
-		var path = Path.Combine(ResolvePackageRoot(), fileName);
+		var path = Path.Combine(ResolvePackageRoot(), AppLanguage.IsChinese ? fileName : Path.Combine("App", fileName));
 		if (File.Exists(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
 		else ShowMessage(AppLanguage.C("找不到使用说明"), AppLanguage.C("当前目录没有使用说明文件。"), InfoBarSeverity.Warning);
 	}
@@ -186,37 +191,28 @@ public sealed partial class MainWindow : Window
 	private async Task CheckForUpdatesAsync(bool showLatest)
 	{
 		if (_busy) return;
-		SetBusy(true, AppLanguage.C("正在检查更新..."));
+		_downloadedInstallerPath = null;
+		_updateDownloadCompleted = false;
+		_updateActionPending = false;
+		_availableUpdate = null;
+		UpdatePanel.Visibility = Visibility.Collapsed;
+		SetStatus(AppLanguage.T("Ready"));
+		SetBusy(true);
 		try
 		{
 			var update = await _updateService.CheckAsync();
 			if (update == null || update.Version <= UpdateService.CurrentVersion)
 			{
 				if (showLatest)
-					ShowMessage(AppLanguage.C("检查更新"), AppLanguage.F("Latest version", UpdateService.CurrentVersion.ToString(3)), InfoBarSeverity.Success);
+					ShowMessage(AppLanguage.C("检查更新"), AppLanguage.C("当前已是最新版本"), InfoBarSeverity.Success);
 				return;
 			}
 			if (string.IsNullOrWhiteSpace(update.DownloadUrl))
 			{
-				ShowMessage(AppLanguage.C("发现新版本"), AppLanguage.F("No update package", update.VersionText), InfoBarSeverity.Warning);
+				ShowMessage(AppLanguage.C("发现新版本"), AppLanguage.C("当前没有可用的更新安装包"), InfoBarSeverity.Warning);
 				return;
 			}
-			var content = new StackPanel { Spacing = 10, MaxWidth = 560 };
-			content.Children.Add(new TextBlock { Text = AppLanguage.F("Current version: {0}\nLatest version: {1}", UpdateService.CurrentVersion.ToString(3), update.VersionText), TextWrapping = TextWrapping.Wrap });
-			content.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(update.Notes) ? AppLanguage.T("A new version is available and can be downloaded and installed.") : update.Notes, TextWrapping = TextWrapping.Wrap });
-			var dialog = new ContentDialog
-			{
-				XamlRoot = RootGrid.XamlRoot,
-				Title = AppLanguage.C("发现新版本"),
-				Content = content,
-				PrimaryButtonText = AppLanguage.T("Install update"),
-				CloseButtonText = AppLanguage.T("Later"),
-				DefaultButton = ContentDialogButton.Primary
-			};
-			var result = await dialog.ShowAsync();
-			if (result != ContentDialogResult.Primary) return;
-			SetStatus(AppLanguage.C("正在下载更新..."));
-			await _updateService.DownloadAndLaunchAsync(update);
+			ShowUpdateAvailable(update);
 		}
 		catch (Exception ex)
 		{
@@ -225,7 +221,150 @@ public sealed partial class MainWindow : Window
 		finally
 		{
 			SetBusy(false);
+			SetStatus(AppLanguage.T("Ready"));
 		}
+	}
+
+	private void ShowUpdateAvailable(AppUpdateInfo update)
+	{
+		_availableUpdate = update;
+		_updateActionPending = true;
+		_downloadedInstallerPath = null;
+		_updateDownloadCompleted = false;
+		UpdateSummaryText.Text = AppLanguage.T("New version available: update ready");
+		UpdateActionButton.Content = AppLanguage.T("Install update");
+		UpdateActionButton.IsEnabled = true;
+		UpdateActionButton.Visibility = Visibility.Visible;
+		UpdateDismissButton.IsEnabled = true;
+		UpdateDismissButton.Visibility = Visibility.Visible;
+		ApplyUpdateSeverity(InfoBarSeverity.Informational);
+		UpdatePanel.Visibility = Visibility.Visible;
+	}
+
+	private void ShowUpdateProgress(string message)
+	{
+		if (_updateDownloadCompleted || !_updateActionPending || _availableUpdate == null) return;
+		UpdateSummaryText.Text = message;
+		UpdateActionButton.Visibility = Visibility.Collapsed;
+		UpdateDismissButton.Visibility = Visibility.Collapsed;
+		ApplyUpdateSeverity(InfoBarSeverity.Informational);
+		UpdatePanel.Visibility = Visibility.Visible;
+	}
+
+	private void ShowUpdateReady()
+	{
+		if (!_updateActionPending || _availableUpdate == null) return;
+		UpdateSummaryText.Text = AppLanguage.T("Update is ready");
+		UpdateActionButton.Content = AppLanguage.T("Restart now");
+		UpdateActionButton.IsEnabled = true;
+		UpdateActionButton.Visibility = Visibility.Visible;
+		UpdateDismissButton.IsEnabled = true;
+		UpdateDismissButton.Visibility = Visibility.Visible;
+		ApplyUpdateSeverity(InfoBarSeverity.Success);
+		UpdatePanel.Visibility = Visibility.Visible;
+	}
+
+	private void ApplyUpdateSeverity(InfoBarSeverity severity)
+	{
+		var (background, border, foreground, glyph) = severity switch
+		{
+			InfoBarSeverity.Success => ("#DDF3EC", "#93D2C0", "#176A55", "\uE73E"),
+			InfoBarSeverity.Error => ("#FDE7E9", "#F1AEB5", "#B42318", "\uE783"),
+			_ => ("#E8EEF5", "#B6C3D1", "#334155", "\uE946")
+		};
+		UpdatePanel.Background = new SolidColorBrush(ColorHelper.FromArgb(255,
+			Convert.ToByte(background[1..3], 16), Convert.ToByte(background[3..5], 16), Convert.ToByte(background[5..7], 16)));
+		UpdatePanel.BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(255,
+			Convert.ToByte(border[1..3], 16), Convert.ToByte(border[3..5], 16), Convert.ToByte(border[5..7], 16)));
+		var brush = new SolidColorBrush(ColorHelper.FromArgb(255,
+			Convert.ToByte(foreground[1..3], 16), Convert.ToByte(foreground[3..5], 16), Convert.ToByte(foreground[5..7], 16)));
+		UpdateIcon.Glyph = glyph;
+		UpdateIcon.Foreground = brush;
+		UpdateSummaryText.Foreground = brush;
+	}
+
+	private void UpdateDismiss_Click(object sender, RoutedEventArgs e)
+	{
+		_updateDownloadCancellation?.Cancel();
+		UpdatePanel.Visibility = Visibility.Collapsed;
+		UpdateActionButton.Visibility = Visibility.Collapsed;
+		_updateActionPending = false;
+		_availableUpdate = null;
+		_downloadedInstallerPath = null;
+		_updateDownloadCompleted = false;
+		SetBusy(false);
+	}
+
+	private async void UpdateAction_Click(object sender, RoutedEventArgs e)
+	{
+		if (_availableUpdate == null || _busy) return;
+		if (!string.IsNullOrWhiteSpace(_downloadedInstallerPath))
+		{
+			try
+			{
+				_updateService.ValidateDownloadedInstaller(_availableUpdate, _downloadedInstallerPath);
+				var confirmed = await ConfirmAsync(
+					AppLanguage.C("确认更新"),
+					AppLanguage.C("更新包校验通过，是否立即更新？"),
+					AppLanguage.C("立即更新"));
+				if (!confirmed)
+				{
+					ShowUpdateReady();
+					return;
+				}
+				UpdateActionButton.IsEnabled = false;
+				ShowUpdateProgress(AppLanguage.C("正在启动更新..."));
+				_updateService.LaunchUpdater(_availableUpdate, _downloadedInstallerPath);
+			}
+			catch (Exception ex) { ShowUpdateError(ex); }
+			return;
+		}
+		_updateDownloadCancellation = new CancellationTokenSource();
+		UpdateActionButton.IsEnabled = false;
+		SetBusy(true);
+		try
+		{
+			ShowUpdateProgress(AppLanguage.C("正在下载更新..."));
+			_updateDownloadCompleted = false;
+			var progress = new Progress<double>(value =>
+			{
+				if (!_updateDownloadCompleted)
+					ShowUpdateProgress(AppLanguage.F("Downloading update {0}%", Math.Round(value)));
+			});
+			_downloadedInstallerPath = await _updateService.DownloadAsync(_availableUpdate, progress, _updateDownloadCancellation.Token);
+			_updateDownloadCompleted = true;
+			ShowUpdateReady();
+		}
+		catch (OperationCanceledException)
+		{
+			UpdatePanel.Visibility = Visibility.Collapsed;
+		}
+		catch (Exception ex)
+		{
+			ShowUpdateError(ex);
+		}
+		finally
+		{
+			_updateDownloadCancellation.Dispose();
+			_updateDownloadCancellation = null;
+			SetBusy(false);
+		}
+	}
+
+	private void ShowUpdateError(Exception exception)
+	{
+		if (!_updateActionPending || _availableUpdate == null) return;
+		_downloadedInstallerPath = null;
+		_updateDownloadCompleted = false;
+		UpdateSummaryText.Text = AppLanguage.C("更新失败");
+		UpdateActionButton.Content = AppLanguage.T("Download again");
+		UpdateActionButton.IsEnabled = true;
+		UpdateActionButton.Visibility = Visibility.Visible;
+		ApplyUpdateSeverity(InfoBarSeverity.Error);
+		UpdatePanel.Visibility = Visibility.Visible;
+		UpdateDismissButton.IsEnabled = true;
+		UpdateDismissButton.Visibility = Visibility.Visible;
+		SetErrorStatus(exception.Message);
 	}
 
 	private void MainWindow_Closed(object sender, WindowEventArgs args)
@@ -388,7 +527,13 @@ public sealed partial class MainWindow : Window
 		AppTitleText.Text = AppLanguage.T("XGP Save Assistant");
 		AppSubtitleText.Text = AppLanguage.T("Local save management");
 		MessageDetailsButton.Content = AppLanguage.T("View details");
-		MessageActionButton.Content = AppLanguage.T("Verified");
+		MessageActionButton.Content = _updateActionPending ? AppLanguage.T("Install update") : AppLanguage.T("Verified");
+		UpdateActionButton.Content = !string.IsNullOrWhiteSpace(_downloadedInstallerPath)
+			? AppLanguage.T("Restart now")
+			: AppLanguage.T("Install update");
+		if (_updateActionPending && string.IsNullOrWhiteSpace(_downloadedInstallerPath))
+			UpdateSummaryText.Text = AppLanguage.T("New version available: update ready");
+		UpdateDismissButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("Dismiss notification"));
 		DismissMessageButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("Dismiss notification"));
 		RefreshButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("Rescan games"));
 		MoreButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("More"));
@@ -872,7 +1017,7 @@ public sealed partial class MainWindow : Window
 	private async void Export_Click(object sender, RoutedEventArgs e)
 	{
 		if (_context == null || _busy) return;
-		var destination = await PickFolderAsync();
+		var destination = await PickExportFolderAsync();
 		if (destination == null) return;
 		var context = _context;
 		var operation = FindExportOperation(context);
@@ -986,6 +1131,53 @@ public sealed partial class MainWindow : Window
 		return folder?.Path;
 	}
 
+	private Task<string?> PickExportFolderAsync()
+	{
+		var dialog = (IFileDialog)new FileOpenDialog();
+		IShellItem? initialFolder = null;
+		try
+		{
+			dialog.GetOptions(out var options);
+			dialog.SetOptions(options | FileDialogOptions.PickFolders | FileDialogOptions.ForceFileSystem | FileDialogOptions.PathMustExist);
+			dialog.SetTitle(AppLanguage.C("选择导出文件夹"));
+			dialog.SetOkButtonLabel(AppLanguage.C("选择文件夹"));
+
+			var initialPath = GetDefaultExportDirectory();
+			var shellItemGuid = typeof(IShellItem).GUID;
+			if (Directory.Exists(initialPath) &&
+				NativeMethods.SHCreateItemFromParsingName(initialPath, IntPtr.Zero, ref shellItemGuid, out initialFolder) == 0)
+			{
+				dialog.SetFolder(initialFolder);
+				dialog.SetFileName(Path.GetFileName(initialPath));
+			}
+
+			var result = dialog.Show(WinRT.Interop.WindowNative.GetWindowHandle(this));
+			if (result == NativeMethods.ErrorCancelled) return Task.FromResult<string?>(null);
+			Marshal.ThrowExceptionForHR(result);
+			dialog.GetResult(out var selectedItem);
+			try
+			{
+				selectedItem.GetDisplayName(ShellItemDisplayName.FileSystemPath, out var pathPointer);
+				try { return Task.FromResult<string?>(Marshal.PtrToStringUni(pathPointer)); }
+				finally { Marshal.FreeCoTaskMem(pathPointer); }
+			}
+			finally { Marshal.ReleaseComObject(selectedItem); }
+		}
+		finally
+		{
+			if (initialFolder != null) Marshal.ReleaseComObject(initialFolder);
+			Marshal.ReleaseComObject(dialog);
+		}
+	}
+
+	private static string GetDefaultExportDirectory()
+	{
+		var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+		return Directory.Exists(downloads)
+			? downloads
+			: Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+	}
+
 	private void InitializePicker(object picker)
 	{
 		WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
@@ -1078,6 +1270,7 @@ public sealed partial class MainWindow : Window
 		_messageDetailsDiagnostic = details?.Diagnostic;
 		MessageDetailsButton.Visibility = details == null ? Visibility.Collapsed : Visibility.Visible;
 		MessageActionButton.Visibility = Visibility.Collapsed;
+		MessageActionButton.IsEnabled = true;
 		ApplyMessageSeverity(severity);
 		MessagePanel.Visibility = Visibility.Visible;
 		if (severity == InfoBarSeverity.Success) _successMessageTimer.Start();
@@ -1117,6 +1310,8 @@ public sealed partial class MainWindow : Window
 		MessageSummaryText.Text = string.Empty;
 		MessageDetailsButton.Visibility = Visibility.Collapsed;
 		MessageActionButton.Visibility = Visibility.Collapsed;
+		_updateActionPending = false;
+		_availableUpdate = null;
 		_messageDetailsTitle = null;
 		_messageDetailsDescription = null;
 		_messageDetailsCause = null;
@@ -1437,6 +1632,80 @@ public sealed partial class MainWindow : Window
 
 	[DllImport("user32.dll")]
 	private static extern uint GetDpiForWindow(IntPtr windowHandle);
+
+	[ComImport]
+	[Guid("42f85136-db7e-439c-85f1-e4075d135fc8")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IFileDialog
+	{
+		int Show(IntPtr parent);
+		int SetFileTypes(uint count, IntPtr filters);
+		int SetFileTypeIndex(uint index);
+		int GetFileTypeIndex(out uint index);
+		int Advise(IntPtr events, out uint cookie);
+		int Unadvise(uint cookie);
+		int SetOptions(FileDialogOptions options);
+		int GetOptions(out FileDialogOptions options);
+		int SetDefaultFolder(IShellItem folder);
+		int SetFolder(IShellItem folder);
+		int GetFolder(out IShellItem folder);
+		int GetCurrentSelection(out IShellItem item);
+		int SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+		int GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+		int SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+		int SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+		int SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+		int GetResult(out IShellItem item);
+		int AddPlace(IShellItem place, int placement);
+		int SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string extension);
+		int Close(int result);
+		int SetClientGuid(ref Guid guid);
+		int ClearClientData();
+		int SetFilter(IntPtr filter);
+	}
+
+	[ComImport]
+	[Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")]
+	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+	private interface IShellItem
+	{
+		int BindToHandler(IntPtr bindCtx, ref Guid handler, ref Guid riid, out IntPtr result);
+		int GetParent(out IShellItem parent);
+		int GetDisplayName(ShellItemDisplayName nameType, out IntPtr name);
+		int GetAttributes(uint attributes, out uint result);
+		int Compare(IShellItem item, uint hint, out int order);
+	}
+
+	[ComImport]
+	[Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")]
+	private class FileOpenDialog
+	{
+	}
+
+	[Flags]
+	private enum FileDialogOptions : uint
+	{
+		PickFolders = 0x00000020,
+		ForceFileSystem = 0x00000040,
+		PathMustExist = 0x00000800
+	}
+
+	private enum ShellItemDisplayName : uint
+	{
+		FileSystemPath = 0x80058000
+	}
+
+	private static class NativeMethods
+	{
+		public const int ErrorCancelled = unchecked((int)0x800704C7);
+
+		[DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+		public static extern int SHCreateItemFromParsingName(
+			string path,
+			IntPtr bindContext,
+			ref Guid riid,
+			[MarshalAs(UnmanagedType.Interface)] out IShellItem item);
+	}
 
 	private sealed class GameItem : INotifyPropertyChanged
 	{

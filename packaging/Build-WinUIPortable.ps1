@@ -97,7 +97,7 @@ try {
         throw "Launcher compilation failed with exit code $LASTEXITCODE"
     }
 
-    $updaterPath = Join-Path $stagingRoot 'XgpSaveAssistant.Updater.exe'
+    $updaterPath = Join-Path $appRoot 'XgpSaveAssistant.Updater.exe'
     & $compiler `
         /nologo `
         /target:winexe `
@@ -124,16 +124,19 @@ try {
             '^(XGP 存档助手|XGP Save Assistant) v[0-9]+\.[0-9]+\.[0-9]+',
             ('$1 v' + $ApplicationVersion),
             [Text.RegularExpressions.RegexOptions]::Multiline)
+        $instructionDestination = if ($instructionName -eq '使用说明.txt') {
+            Join-Path $stagingRoot $instructionName
+        } else {
+            Join-Path $appRoot $instructionName
+        }
         [IO.File]::WriteAllText(
-            (Join-Path $stagingRoot $instructionName),
+            $instructionDestination,
             $instructionText,
             [Text.UTF8Encoding]::new($true))
     }
 
     Get-ChildItem -LiteralPath $stagingRoot -File -Include '*.cs', '*.manifest' |
         Remove-Item -Force
-
-    (Get-Item -LiteralPath $updaterPath).Attributes = 'Hidden'
 
     New-Item -ItemType Directory -Path (Join-Path $stagingRoot 'Backups') | Out-Null
 

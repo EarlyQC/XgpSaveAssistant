@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 
 internal static class XgpSaveAssistantUpdater
 {
@@ -16,29 +17,38 @@ internal static class XgpSaveAssistantUpdater
             string language = GetString(args, "--language");
             // This helper is an internal update entry point. A direct double-click should do nothing.
             if (waitPid <= 0 || string.IsNullOrWhiteSpace(installer) || string.IsNullOrWhiteSpace(application)) return 0;
+            // The installer replaces the updater too. Run a temporary copy so the updater itself is not locked.
+            if (!HasFlag(args, "--relocated"))
+            {
+                RelaunchFromTemp(args);
+                return 0;
+            }
             WaitForProcess(waitPid);
             if (!File.Exists(installer)) throw new FileNotFoundException("更新包不存在。", installer);
             string installRoot = Path.GetDirectoryName(Path.GetFullPath(application)) ?? AppDomain.CurrentDomain.BaseDirectory;
-            ProcessStartInfo startInfo = new ProcessStartInfo { FileName = installer, Arguments = "/SILENT /UPDATE /DIR=" + Quote(installRoot) + " /NORESTART", UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(installer) ?? AppDomain.CurrentDomain.BaseDirectory };
+            ProcessStartInfo startInfo = new ProcessStartInfo { FileName = installer, Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /DIR=" + Quote(installRoot) + " /NORESTART", UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(installer) ?? AppDomain.CurrentDomain.BaseDirectory };
             Process startedProcess = Process.Start(startInfo);
             if (startedProcess == null) throw new InvalidOperationException("无法启动更新安装器。");
             using (Process process = startedProcess)
             {
-                process.WaitForExit();
+                if (!process.WaitForExit(120000))
+                {
+                    try { process.Kill(); } catch (Exception) { }
+                    throw new TimeoutException("更新安装器在 120 秒内未完成。 ");
+                }
                 if (process.ExitCode != 0)
                 {
                     ShowError(language, "更新失败，安装器退出码：" + process.ExitCode + "。", "Update failed. Installer exit code: " + process.ExitCode + ".");
                     return process.ExitCode;
                 }
             }
-            ShowInfo(language, "更新完成。", "Update completed.");
             Process.Start(new ProcessStartInfo(application) { UseShellExecute = true, WorkingDirectory = installRoot });
             return 0;
         }
         catch (Exception ex)
         {
             string language = GetString(args, "--language");
-            MessageBox(IntPtr.Zero, IsEnglish(language) ? ex.Message : ex.Message, IsEnglish(language) ? "XGP Save Assistant Update Failed" : "XGP 存档助手更新失败", 0x10U);
+            MessageBox(IntPtr.Zero, ex.Message, IsEnglish(language) ? "XGP Save Assistant Update Failed" : "XGP 存档助手更新失败", 0x10U);
             return 1;
         }
     }
@@ -52,11 +62,34 @@ internal static class XgpSaveAssistantUpdater
     private static string GetString(string[] args, string name) { int index = Array.FindIndex(args, value => string.Equals(value, name, StringComparison.OrdinalIgnoreCase)); return index >= 0 && index + 1 < args.Length ? args[index + 1] : string.Empty; }
     private static int GetInt(string[] args, string name) { int value; return int.TryParse(GetString(args, name), out value) ? value : 0; }
     private static string Quote(string value) { return "\"" + value.Replace("\"", "\\\"") + "\""; }
-    private static void ShowInfo(string language, string chinese, string english)
-    {
-        MessageBox(IntPtr.Zero, IsEnglish(language) ? english : chinese, IsEnglish(language) ? "XGP Save Assistant" : "XGP 存档助手", 0x40U);
-    }
+    private static bool HasFlag(string[] args, string name) { return Array.Exists(args, value => string.Equals(value, name, StringComparison.OrdinalIgnoreCase)); }
 
+    private static void RelaunchFromTemp(string[] args)
+    {
+        string source = Process.GetCurrentProcess().MainModule.FileName;
+        string directory = Path.Combine(Path.GetTempPath(), "XgpSaveAssistant", "updater");
+        Directory.CreateDirectory(directory);
+        string copy = Path.Combine(directory, "XgpSaveAssistant.Updater-" + Guid.NewGuid().ToString("N") + ".exe");
+        File.Copy(source, copy, false);
+
+        var commandLine = new StringBuilder();
+        foreach (string argument in args)
+        {
+            if (commandLine.Length > 0) commandLine.Append(' ');
+            commandLine.Append(Quote(argument));
+        }
+        if (commandLine.Length > 0) commandLine.Append(' ');
+        commandLine.Append("--relocated");
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = copy,
+            Arguments = commandLine.ToString(),
+            UseShellExecute = true,
+            WorkingDirectory = directory
+        };
+        if (Process.Start(startInfo) == null) throw new InvalidOperationException("无法启动临时更新器。 ");
+    }
     private static void ShowError(string language, string chinese, string english)
     {
         MessageBox(IntPtr.Zero, IsEnglish(language) ? english : chinese, IsEnglish(language) ? "XGP Save Assistant Update Failed" : "XGP 存档助手更新失败", 0x10U);

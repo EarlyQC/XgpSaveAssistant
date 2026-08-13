@@ -24,7 +24,32 @@
                     <TextBlock x:Name="AppTitleText" Text="XGP 存档助手" FontSize="20" FontWeight="SemiBold" />
                     <TextBlock x:Name="AppSubtitleText" Text="本地存档管理" Style="{StaticResource CaptionStyle}" />
                 </StackPanel>
-                <Border Grid.Column="1" x:Name="MessagePanel" Height="48" Margin="28,0,12,0"
+                <Grid Grid.Column="1">
+                <Border x:Name="UpdatePanel" Canvas.ZIndex="2" Height="48" Margin="28,0,12,0"
+                        Padding="12,0,8,0" CornerRadius="7" BorderThickness="1"
+                        VerticalAlignment="Center" Visibility="Collapsed">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon x:Name="UpdateIcon" FontSize="15" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" x:Name="UpdateSummaryText" VerticalAlignment="Center"
+                                   FontSize="13" FontWeight="SemiBold" MaxLines="1"
+                                   TextTrimming="CharacterEllipsis" />
+                        <Button Grid.Column="2" x:Name="UpdateActionButton" Content="立即更新"
+                                Style="{StaticResource RoundButtonStyle}" MinHeight="32" Padding="12,5"
+                                Visibility="Collapsed" Click="UpdateAction_Click" />
+                        <Button Grid.Column="3" x:Name="UpdateDismissButton" Width="32" Height="32"
+                                Padding="0" CornerRadius="7" Click="UpdateDismiss_Click"
+                                ToolTipService.ToolTip="关闭提示">
+                            <FontIcon Glyph="&#xE711;" FontSize="12" />
+                        </Button>
+                    </Grid>
+                </Border>
+                <Border x:Name="MessagePanel" Canvas.ZIndex="1" Height="48" Margin="28,0,12,0"
                         Padding="12,0,8,0" CornerRadius="7" BorderThickness="1"
                         VerticalAlignment="Center" Visibility="Collapsed">
                     <Grid ColumnSpacing="10">
@@ -52,6 +77,7 @@
                         </Button>
                     </Grid>
                 </Border>
+                </Grid>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}" Click="Refresh_Click"
                             ToolTipService.ToolTip="重新扫描游戏">

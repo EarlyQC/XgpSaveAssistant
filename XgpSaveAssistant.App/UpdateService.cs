@@ -29,7 +29,7 @@ internal sealed class UpdateService
 		var feedOverride = Environment.GetEnvironmentVariable(FeedOverrideEnvironmentVariable);
 		if (!string.IsNullOrWhiteSpace(feedOverride))
 			return await ReadFeedAsync(feedOverride.Trim(), cancellationToken);
-		var localFeed = Path.Combine(ResolveApplicationRoot(), "update-feed.json");
+		var localFeed = Path.Combine(ResolveApplicationRoot(), "App", "update-feed.json");
 		if (File.Exists(localFeed))
 			return await ReadFeedAsync(localFeed, cancellationToken);
 
@@ -59,8 +59,15 @@ internal sealed class UpdateService
 		if (string.IsNullOrWhiteSpace(tag)) return null;
 		tag = Uri.UnescapeDataString(tag);
 		var version = ParseVersion(tag);
-		var html = await response.Content.ReadAsStringAsync(cancellationToken);
-		var assetUrl = ExtractSetupAssetUrl(html, tag);
+		// GitHub renders release assets through a separate endpoint. The normal
+		// release page may contain no download links when the API is rate-limited.
+		using var assetsResponse = await Http.GetAsync(
+			$"https://github.com/EarlyQC/XgpSaveAssistant/releases/expanded_assets/{Uri.EscapeDataString(tag)}",
+			HttpCompletionOption.ResponseHeadersRead,
+			cancellationToken);
+		assetsResponse.EnsureSuccessStatusCode();
+		var assetsHtml = await assetsResponse.Content.ReadAsStringAsync(cancellationToken);
+		var assetUrl = ExtractSetupAssetUrl(assetsHtml, tag);
 		return new AppUpdateInfo(version, version.ToString(3), assetUrl,
 			$"https://github.com/EarlyQC/XgpSaveAssistant/releases/tag/{Uri.EscapeDataString(tag)}", null,
 			"发现新版本，可以直接下载并更新。 ");
@@ -77,7 +84,7 @@ internal sealed class UpdateService
 			{
 				var encoded = html.Substring(start, end - start)
 					.Replace("&amp;", "&", StringComparison.OrdinalIgnoreCase);
-				if (encoded.EndsWith("-Setup.exe", StringComparison.OrdinalIgnoreCase))
+				if (IsInstallerAsset(Path.GetFileName(encoded)))
 					return "https://github.com" + encoded;
 			}
 			start = html.IndexOf(marker, start + marker.Length, StringComparison.OrdinalIgnoreCase);
@@ -85,10 +92,16 @@ internal sealed class UpdateService
 		return string.Empty;
 	}
 
-	public async Task DownloadAndLaunchAsync(AppUpdateInfo update, CancellationToken cancellationToken = default)
+	private static bool IsInstallerAsset(string? name) =>
+		!string.IsNullOrWhiteSpace(name) &&
+		name.StartsWith("XgpSaveAssistant", StringComparison.OrdinalIgnoreCase) &&
+		name.Contains("-Setup", StringComparison.OrdinalIgnoreCase) &&
+		name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+
+	public async Task<string> DownloadAsync(AppUpdateInfo update, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
 	{
 		var root = ResolveApplicationRoot();
-		var updaterPath = Path.Combine(root, "XgpSaveAssistant.Updater.exe");
+		var updaterPath = Path.Combine(root, "App", "XgpSaveAssistant.Updater.exe");
 		if (!File.Exists(updaterPath))
 			throw new FileNotFoundException("更新组件不存在，请重新安装完整版本。", updaterPath);
 
@@ -101,6 +114,7 @@ internal sealed class UpdateService
 		{
 			var localPath = new Uri(update.DownloadUrl).LocalPath;
 			File.Copy(localPath, installerPath);
+			progress?.Report(100);
 		}
 		else
 		{
@@ -108,12 +122,51 @@ internal sealed class UpdateService
 			response.EnsureSuccessStatusCode();
 			await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
 			await using var output = File.Create(installerPath);
-			await input.CopyToAsync(output, cancellationToken);
+			var total = response.Content.Headers.ContentLength;
+			var buffer = new byte[64 * 1024];
+			long received = 0;
+			int read;
+			while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
+			{
+				await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+				received += read;
+				if (total is > 0) progress?.Report(received * 100d / total.Value);
+			}
+			progress?.Report(100);
 		}
 
 		if (!string.IsNullOrWhiteSpace(update.Sha256) &&
 			!string.Equals(update.Sha256, ComputeSha256(installerPath), StringComparison.OrdinalIgnoreCase))
 			throw new InvalidDataException("更新包校验失败，未启动更新。 ");
+
+		return installerPath;
+	}
+
+	public void ValidateDownloadedInstaller(AppUpdateInfo update, string installerPath)
+	{
+		if (!File.Exists(installerPath))
+			throw new FileNotFoundException("更新包不存在，请重新下载。", installerPath);
+		var fileInfo = new FileInfo(installerPath);
+		if (fileInfo.Length < 4096)
+			throw new InvalidDataException("更新包不完整，请重新下载。 ");
+		using (var stream = File.OpenRead(installerPath))
+		{
+			if (stream.ReadByte() != 'M' || stream.ReadByte() != 'Z')
+				throw new InvalidDataException("更新包不是有效的 Windows 安装程序。 ");
+		}
+		if (!string.IsNullOrWhiteSpace(update.Sha256) &&
+			!string.Equals(update.Sha256, ComputeSha256(installerPath), StringComparison.OrdinalIgnoreCase))
+			throw new InvalidDataException("更新包校验失败，请重新下载。 ");
+	}
+
+	public void LaunchUpdater(AppUpdateInfo update, string installerPath)
+	{
+		var root = ResolveApplicationRoot();
+		var updaterPath = Path.Combine(root, "App", "XgpSaveAssistant.Updater.exe");
+		if (!File.Exists(updaterPath))
+			throw new FileNotFoundException("更新组件不存在，请重新安装完整版本。", updaterPath);
+		if (!File.Exists(installerPath))
+			throw new FileNotFoundException("更新包不存在，请重新下载。", installerPath);
 
 		var launcherPath = Path.Combine(root, "XgpSaveAssistant.exe");
 		var arguments = $"--wait-pid {Environment.ProcessId} --installer {Quote(installerPath)} --application {Quote(launcherPath)} --language {AppLanguage.Language}";
@@ -146,7 +199,7 @@ internal sealed class UpdateService
 			?? throw new InvalidDataException("GitHub Release 没有版本号。");
 		var version = ParseVersion(tag);
 		var asset = root.GetProperty("assets").EnumerateArray()
-			.FirstOrDefault(item => item.GetProperty("name").GetString()?.EndsWith("-Setup.exe", StringComparison.OrdinalIgnoreCase) == true);
+			.FirstOrDefault(item => IsInstallerAsset(item.GetProperty("name").GetString()));
 		if (asset.ValueKind == JsonValueKind.Undefined)
 			return new AppUpdateInfo(version, tag, string.Empty, root.GetProperty("html_url").GetString(), null, root.GetProperty("body").GetString());
 		return new AppUpdateInfo(
