@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory = $true)]
     [string]$DestinationPath,
-    [string]$ApplicationVersion = '1.0.2'
+    [string]$ApplicationVersion = '0.2.1'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +44,7 @@ try {
         throw "dotnet publish failed with exit code $LASTEXITCODE"
     }
 
+    Copy-Item -LiteralPath "$repoRoot\THIRD_PARTY_NOTICES.md" -Destination $appRoot
     $requiredFiles = @(
         'XgpSaveAssistant.exe',
         'XgpSaveAssistant.pri',
@@ -79,6 +80,7 @@ try {
     $launcherText = Get-Content -LiteralPath "$PSScriptRoot\PortableLauncher.cs" -Raw
     $launcherText = [regex]::Replace($launcherText, 'AssemblyVersion\("[^"]+"\)', ('AssemblyVersion("' + $ApplicationVersion + '.0")'))
     $launcherText = [regex]::Replace($launcherText, 'AssemblyFileVersion\("[^"]+"\)', ('AssemblyFileVersion("' + $ApplicationVersion + '.0")'))
+    $launcherText = [regex]::Replace($launcherText, 'AssemblyInformationalVersion\("[^"]+"\)', ('AssemblyInformationalVersion("' + $ApplicationVersion + '")'))
     [IO.File]::WriteAllText($launcherSource, $launcherText, [Text.UTF8Encoding]::new($true))
     $manifestText = Get-Content -LiteralPath "$repoRoot\XgpSaveAssistant.App\app.manifest" -Raw
     $manifestText = [regex]::Replace($manifestText, 'assemblyIdentity version="[^"]+"', ('assemblyIdentity version="' + $ApplicationVersion + '.0"'))
@@ -95,6 +97,13 @@ try {
         $launcherSource
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $launcherPath)) {
         throw "Launcher compilation failed with exit code $LASTEXITCODE"
+    }
+
+    foreach ($exe in @($launcherPath, (Join-Path $appRoot 'XgpSaveAssistant.exe'))) {
+        $info = (Get-Item -LiteralPath $exe).VersionInfo
+        if ($info.ProductVersion -ne $ApplicationVersion -or $info.FileVersion -ne "$ApplicationVersion.0") {
+            throw "Unexpected product or file version: $exe"
+        }
     }
 
     $updaterPath = Join-Path $appRoot 'XgpSaveAssistant.Updater.exe'

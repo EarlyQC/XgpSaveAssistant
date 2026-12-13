@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -27,38 +28,34 @@ public sealed partial class MainWindow : Window
 {
 	private readonly XboxContainerRepository _repository = new();
 	private readonly GameSaveSourceResolver _sources;
-	private readonly XboxAccountLabelResolver _accountLabels = new();
+	private XboxAccountLabelResolver _accountLabels = new();
 	private readonly OperationHistoryStore _operationHistory = new(OperationHistoryStore.DefaultPath);
 	private readonly UpdateService _updateService = new();
 	private readonly ObservableCollection<GameItem> _visibleGames = new();
-	private readonly ObservableCollection<UserItem> _users = new();
+	private List<UserItem> _users = new();
 	private readonly ObservableCollection<PreviewItem> _preview = new();
 	private readonly ObservableCollection<ExportPreviewItem> _exportPreview = new();
 	private readonly List<GameItem> _allGames = new();
-	private readonly DispatcherTimer _successMessageTimer = new() { Interval = TimeSpan.FromSeconds(5) };
 	private List<GameInfo> _registeredGames = new();
 	private InstalledPackageNameCatalog _packageNames = InstalledPackageNameCatalog.Load();
 	private GameSaveContext? _context;
 	private TempWorkspace? _pendingWorkspace;
 	private ImportPlan? _pendingPlan;
 	private AppWindow? _appWindow;
+	private readonly Windows.UI.ViewManagement.AccessibilitySettings _accessibility = new();
 	private bool _busy;
-	private bool _suppressUserSelection;
+	private UserItem? _selectedUser;
 	private bool _supportsBatch;
 	private bool _supportsExport;
-	private bool _updateActionPending;
+	private bool _checkingForUpdates;
+	private bool _windowClosed;
+	private bool _updateFailed;
 	private AppUpdateInfo? _availableUpdate;
 	private string? _downloadedInstallerPath;
 	private CancellationTokenSource? _updateDownloadCancellation;
-	private bool _updateDownloadCompleted;
 	private bool _enforcingMinimumSize;
 	private int _minimumWidth;
 	private int _minimumHeight;
-	private string? _messageDetailsTitle;
-	private string? _messageDetailsDescription;
-	private string? _messageDetailsCause;
-	private string? _messageDetailsAction;
-	private string? _messageDetailsDiagnostic;
 
 	public MainWindow()
 	{
@@ -66,16 +63,32 @@ public sealed partial class MainWindow : Window
 		AppLanguage.Changed += AppLanguage_Changed;
 		RootGrid.AddHandler(UIElement.DragOverEvent, new DragEventHandler(ReplaceArea_DragOver), true);
 		RootGrid.AddHandler(UIElement.DropEvent, new DragEventHandler(ReplaceArea_Drop), true);
-		_successMessageTimer.Tick += SuccessMessageTimer_Tick;
+		RootGrid.ActualThemeChanged += (_, _) => ApplyNoticeColors();
+		ReviewPane.SizeChanged += (_, _) => PositionNotice();
+		RecentPanel.SizeChanged += (_, _) => PositionNotice();
+		NotificationToast.SizeChanged += (_, _) => PositionNotice();
+		RightPane.SizeChanged += (_, _) => PositionNotice();
+		RestoreButton.SizeChanged += (_, _) => PositionNotice();
 		_sources = new GameSaveSourceResolver(new WgsGameSaveSource(_repository));
 		GameList.ItemsSource = _visibleGames;
-		UserCombo.ItemsSource = _users;
-		PreviewList.ItemsSource = _preview;
+		LibraryList.ItemsSource = _visibleGames;
+		_ = LoadBrandIconAsync();
 		ExportPreviewList.ItemsSource = _exportPreview;
-		BackupPathBox.Text = IoExtensions.BackupOutput;
+		ToolTipService.SetToolTip(OpenBackupsButton, IoExtensions.BackupOutput);
 		Closed += MainWindow_Closed;
+		WorkspaceTabs.SelectedItem = ReplaceTab;
 		ConfigureWindow();
 		ApplyLanguage();
+	}
+
+	private void WorkspaceTabs_SelectionChanged(object sender, SelectionChangedEventArgs args)
+	{
+		if (BackupPage == null) return;
+		var selected = WorkspaceTabs.SelectedItem;
+		ReplacePage.Visibility = ReferenceEquals(selected, ReplaceTab) ? Visibility.Visible : Visibility.Collapsed;
+		ExportPage.Visibility = ReferenceEquals(selected, ExportTab) ? Visibility.Visible : Visibility.Collapsed;
+		BackupPage.Visibility = ReferenceEquals(selected, SavesTab) ? Visibility.Visible : Visibility.Collapsed;
+		PositionNotice();
 	}
 
 	private void ConfigureWindow()
@@ -83,6 +96,21 @@ public sealed partial class MainWindow : Window
 		var windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
 		var windowId = Win32Interop.GetWindowIdFromWindow(windowHandle);
 		_appWindow = AppWindow.GetFromWindowId(windowId);
+		ExtendsContentIntoTitleBar = true;
+		SetTitleBar(TitleSurface);
+		if (AppWindowTitleBar.IsCustomizationSupported())
+			_appWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+		TitleSurface.SizeChanged += (_, _) => QueueTitleLayout();
+		SingleAccount.SizeChanged += (_, _) => QueueTitleLayout();
+		UserButton.SizeChanged += (_, _) => QueueTitleLayout();
+		ApplyTitleBarColors();
+		RootGrid.RegisterPropertyChangedCallback(Panel.BackgroundProperty, (_, _) => ApplyTitleBarColors());
+		Activated += (_, args) =>
+		{
+			if (args.WindowActivationState == WindowActivationState.Deactivated) return;
+			ApplyTitleBarColors();
+			QueueTitleLayout();
+		};
 		var iconPath = Path.Combine(AppContext.BaseDirectory, "app.ico");
 		if (File.Exists(iconPath)) _appWindow.SetIcon(iconPath);
 		var display = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
@@ -101,6 +129,66 @@ public sealed partial class MainWindow : Window
 			workArea.X + Math.Max(0, (workArea.Width - width) / 2),
 			workArea.Y + Math.Max(0, (workArea.Height - height) / 2)));
 		_appWindow.Changed += AppWindow_Changed;
+		_appWindow.Closing += AppWindow_Closing;
+	}
+
+	private bool _titleLayoutQueued;
+
+	private void QueueTitleLayout()
+	{
+		if (_titleLayoutQueued || _windowClosed || !TitleSurface.IsLoaded) return;
+		_titleLayoutQueued = DispatcherQueue.TryEnqueue(() =>
+		{
+			_titleLayoutQueued = false;
+			if (_windowClosed || _appWindow == null || TitleSurface.XamlRoot == null) return;
+			var scale = TitleSurface.XamlRoot.RasterizationScale;
+			CaptionSpace.Width = new GridLength(_appWindow.TitleBar.RightInset / scale);
+			TitleSurface.UpdateLayout();
+
+			// Reserve the native caption buttons. Only interactive controls receive client input.
+			RectInt32 Bounds(FrameworkElement element)
+			{
+				var point = element.TransformToVisual(RootGrid).TransformPoint(new Windows.Foundation.Point());
+				return new RectInt32((int)Math.Floor(point.X * scale), (int)Math.Floor(point.Y * scale),
+					(int)Math.Ceiling(element.ActualWidth * scale), (int)Math.Ceiling(element.ActualHeight * scale));
+			}
+			var regions = new[] { (FrameworkElement)SearchBox, UserButton, SingleAccount, RefreshButton }
+				.Where(control => control.Visibility == Visibility.Visible && control.ActualWidth > 0 && control.ActualHeight > 0)
+				.Select(Bounds).ToArray();
+			InputNonClientPointerSource.GetForWindowId(_appWindow.Id).SetRegionRects(NonClientRegionKind.Passthrough, regions);
+		});
+	}
+
+	private void ApplyTitleBarColors()
+	{
+		if (_windowClosed || _appWindow == null || !AppWindowTitleBar.IsCustomizationSupported()) return;
+		var bar = _appWindow.TitleBar;
+		if (_accessibility.HighContrast)
+		{
+			bar.BackgroundColor = bar.ButtonBackgroundColor = null;
+			bar.InactiveBackgroundColor = bar.ButtonInactiveBackgroundColor = null;
+			bar.ForegroundColor = bar.ButtonForegroundColor = null;
+			bar.InactiveForegroundColor = bar.ButtonInactiveForegroundColor = null;
+			bar.ButtonHoverBackgroundColor = bar.ButtonPressedBackgroundColor = null;
+			bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = null;
+			return;
+		}
+		if (RootGrid.Background is not SolidColorBrush chrome) return;
+		var background = chrome.Color;
+		bar.BackgroundColor = bar.ButtonBackgroundColor = background;
+		bar.InactiveBackgroundColor = bar.ButtonInactiveBackgroundColor = background;
+		bar.ForegroundColor = bar.ButtonForegroundColor = Colors.White;
+		bar.InactiveForegroundColor = bar.ButtonInactiveForegroundColor = ColorHelper.FromArgb(255, 184, 196, 196);
+		bar.ButtonHoverBackgroundColor = ColorHelper.FromArgb(255, 51, 61, 64);
+		bar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(255, 67, 77, 80);
+		bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = Colors.White;
+	}
+
+	private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
+	{
+		if (!_committing) return;
+		args.Cancel = true;
+		SetProgress(L("正在保护存档，请在写入完成后关闭。", "Wait for the save operation to finish before closing."));
 	}
 
 	private void AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
@@ -124,6 +212,8 @@ public sealed partial class MainWindow : Window
 
 	private async void RootGrid_Loaded(object sender, RoutedEventArgs e)
 	{
+		TitleSurface.XamlRoot.Changed += TitleRootChanged;
+		QueueTitleLayout();
 		if (Environment.GetEnvironmentVariable("XGP_SAVE_ASSISTANT_CLIENT_DEMO") == "1")
 		{
 			LoadDemoState();
@@ -137,8 +227,18 @@ public sealed partial class MainWindow : Window
 	{
 		var fileName = AppLanguage.IsChinese ? "使用说明.txt" : "Instructions.txt";
 		var path = Path.Combine(ResolvePackageRoot(), AppLanguage.IsChinese ? fileName : Path.Combine("App", fileName));
-		if (File.Exists(path)) Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-		else ShowMessage(AppLanguage.C("找不到使用说明"), AppLanguage.C("当前目录没有使用说明文件。"), InfoBarSeverity.Warning);
+		try
+		{
+			if (File.Exists(path))
+			{
+				Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+				ResolveNotice(NoticeTask.Open);
+			}
+			else ShowWarning(AppLanguage.C("找不到使用说明"), new(AppLanguage.C("当前目录没有使用说明文件。"),
+				L("其他功能仍可使用。", "Other features still work."),
+				L("重新解压完整便携包并保留 App 文件夹。", "Extract the complete package, including App.")), NoticeTask.Open);
+		}
+		catch (Exception ex) { ShowError(L("无法打开使用说明", "Cannot open instructions"), ex, NoticeTask.Open); }
 	}
 
 	private async void About_Click(object sender, RoutedEventArgs e)
@@ -190,196 +290,142 @@ public sealed partial class MainWindow : Window
 
 	private async Task CheckForUpdatesAsync(bool showLatest)
 	{
-		if (_busy) return;
-		_downloadedInstallerPath = null;
-		_updateDownloadCompleted = false;
-		_updateActionPending = false;
-		_availableUpdate = null;
-		UpdatePanel.Visibility = Visibility.Collapsed;
-		SetStatus(AppLanguage.T("Ready"));
-		SetBusy(true);
+		// A startup scan can still be loading the selected game. It must not suppress
+		// the update check, or let a late network response unlock the workspace.
+		if (_checkingForUpdates || _updateDownloadCancellation != null || _windowClosed) return;
+		_checkingForUpdates = true;
+		RefreshUpdateMenu();
 		try
 		{
-			var update = await _updateService.CheckAsync();
-			if (update == null || update.Version <= UpdateService.CurrentVersion)
+			var release = await _updateService.CheckAsync();
+			if (_windowClosed) return;
+			var current = UpdateService.CurrentVersion;
+			var update = release != null && ReleaseVersionPolicy.IsUpgrade(current, release.Version) ? release : null;
+			if (_availableUpdate != update)
 			{
-				if (showLatest)
-					ShowMessage(AppLanguage.C("检查更新"), AppLanguage.C("当前已是最新版本"), InfoBarSeverity.Success);
-				return;
+				_downloadedInstallerPath = null;
+				_updateFailed = false;
 			}
-			if (string.IsNullOrWhiteSpace(update.DownloadUrl))
-			{
-				ShowMessage(AppLanguage.C("发现新版本"), AppLanguage.C("当前没有可用的更新安装包"), InfoBarSeverity.Warning);
-				return;
-			}
-			ShowUpdateAvailable(update);
+			_availableUpdate = update;
+			if (!showLatest) return;
+			ResolveNotice(NoticeTask.CheckUpdate);
+			if (update == null)
+				ShowSuccess(AppLanguage.C("检查更新"), L($"当前版本 {current.ToString(3)}，暂无可用更新", $"No updates available for {current.ToString(3)}"));
+			else if (string.IsNullOrWhiteSpace(update.DownloadUrl))
+				ShowWarning(AppLanguage.C("发现新版本"), new(AppLanguage.C("当前没有可用的更新安装包"),
+					L("当前版本可继续使用。", "You can continue using this version."),
+					L("稍后在“更多”中重新检查更新。", "Check again later from More.")), NoticeTask.CheckUpdate);
+			else
+				ShowSuccess(AppLanguage.C("发现新版本"), L($"可在“更多”中更新至 {update.VersionText}", $"Update to {update.VersionText} in More"));
 		}
 		catch (Exception ex)
 		{
-			if (showLatest) ShowError(AppLanguage.C("检查更新失败"), ex);
+			if (showLatest && !_windowClosed) ShowError(AppLanguage.C("检查更新失败"), ex, NoticeTask.CheckUpdate);
 		}
 		finally
 		{
-			SetBusy(false);
-			SetStatus(AppLanguage.T("Ready"));
+			_checkingForUpdates = false;
+			if (!_windowClosed) RefreshUpdateMenu();
 		}
 	}
 
-	private void ShowUpdateAvailable(AppUpdateInfo update)
+	private void RefreshUpdateMenu()
 	{
-		_availableUpdate = update;
-		_updateActionPending = true;
-		_downloadedInstallerPath = null;
-		_updateDownloadCompleted = false;
-		UpdateSummaryText.Text = AppLanguage.T("New version available: update ready");
-		UpdateActionButton.Content = AppLanguage.T("Install update");
-		UpdateActionButton.IsEnabled = true;
-		UpdateActionButton.Visibility = Visibility.Visible;
-		UpdateDismissButton.IsEnabled = true;
-		UpdateDismissButton.Visibility = Visibility.Visible;
-		ApplyUpdateSeverity(InfoBarSeverity.Informational);
-		UpdatePanel.Visibility = Visibility.Visible;
-	}
-
-	private void ShowUpdateProgress(string message)
-	{
-		if (_updateDownloadCompleted || !_updateActionPending || _availableUpdate == null) return;
-		UpdateSummaryText.Text = message;
-		UpdateActionButton.Visibility = Visibility.Collapsed;
-		UpdateDismissButton.Visibility = Visibility.Collapsed;
-		ApplyUpdateSeverity(InfoBarSeverity.Informational);
-		UpdatePanel.Visibility = Visibility.Visible;
-	}
-
-	private void ShowUpdateReady()
-	{
-		if (!_updateActionPending || _availableUpdate == null) return;
-		UpdateSummaryText.Text = AppLanguage.T("Update is ready");
-		UpdateActionButton.Content = AppLanguage.T("Restart now");
-		UpdateActionButton.IsEnabled = true;
-		UpdateActionButton.Visibility = Visibility.Visible;
-		UpdateDismissButton.IsEnabled = true;
-		UpdateDismissButton.Visibility = Visibility.Visible;
-		ApplyUpdateSeverity(InfoBarSeverity.Success);
-		UpdatePanel.Visibility = Visibility.Visible;
-	}
-
-	private void ApplyUpdateSeverity(InfoBarSeverity severity)
-	{
-		var (background, border, foreground, glyph) = severity switch
-		{
-			InfoBarSeverity.Success => ("#DDF3EC", "#93D2C0", "#176A55", "\uE73E"),
-			InfoBarSeverity.Error => ("#FDE7E9", "#F1AEB5", "#B42318", "\uE783"),
-			_ => ("#E8EEF5", "#B6C3D1", "#334155", "\uE946")
-		};
-		UpdatePanel.Background = new SolidColorBrush(ColorHelper.FromArgb(255,
-			Convert.ToByte(background[1..3], 16), Convert.ToByte(background[3..5], 16), Convert.ToByte(background[5..7], 16)));
-		UpdatePanel.BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(255,
-			Convert.ToByte(border[1..3], 16), Convert.ToByte(border[3..5], 16), Convert.ToByte(border[5..7], 16)));
-		var brush = new SolidColorBrush(ColorHelper.FromArgb(255,
-			Convert.ToByte(foreground[1..3], 16), Convert.ToByte(foreground[3..5], 16), Convert.ToByte(foreground[5..7], 16)));
-		UpdateIcon.Glyph = glyph;
-		UpdateIcon.Foreground = brush;
-		UpdateSummaryText.Foreground = brush;
-	}
-
-	private void UpdateDismiss_Click(object sender, RoutedEventArgs e)
-	{
-		_updateDownloadCancellation?.Cancel();
-		UpdatePanel.Visibility = Visibility.Collapsed;
-		UpdateActionButton.Visibility = Visibility.Collapsed;
-		_updateActionPending = false;
-		_availableUpdate = null;
-		_downloadedInstallerPath = null;
-		_updateDownloadCompleted = false;
-		SetBusy(false);
+		var version = _availableUpdate?.VersionText;
+		var available = !string.IsNullOrWhiteSpace(_availableUpdate?.DownloadUrl);
+		UpdateDot.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+		UpdateActionMenuItem.Visibility = _availableUpdate == null ? Visibility.Collapsed : Visibility.Visible;
+		UpdateActionMenuItem.IsEnabled = available && !_checkingForUpdates && _updateDownloadCancellation == null;
+		UpdateActionMenuItem.Text = !available ? L($"{version} 暂无安装包", $"No installer for {version}") :
+			_downloadedInstallerPath != null ? L($"重启并安装 {version}", $"Restart and install {version}") :
+			_updateFailed ? L($"重新下载 {version}", $"Retry download {version}") :
+			L($"下载更新 {version}", $"Download update {version}");
+		CheckUpdatesMenuItem.IsEnabled = !_checkingForUpdates && _updateDownloadCancellation == null;
+		CheckUpdatesMenuItem.Text = _checkingForUpdates ? L("正在检查更新…", "Checking for updates…") : AppLanguage.T("Check for updates");
+		var label = AppLanguage.T("More");
+		if (available) label += L($" · 可更新至 {version}", $" · Update to {version}");
+		ToolTipService.SetToolTip(MoreButton, label);
+		Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(MoreButton, label);
 	}
 
 	private async void UpdateAction_Click(object sender, RoutedEventArgs e)
 	{
-		if (_availableUpdate == null || _busy) return;
-		if (!string.IsNullOrWhiteSpace(_downloadedInstallerPath))
+		if (_availableUpdate is not { } update || _busy || _checkingForUpdates ||
+			string.IsNullOrWhiteSpace(update.DownloadUrl) || !ReleaseVersionPolicy.IsUpgrade(UpdateService.CurrentVersion, update.Version)) return;
+		if (_downloadedInstallerPath is string installer)
 		{
 			try
 			{
-				_updateService.ValidateDownloadedInstaller(_availableUpdate, _downloadedInstallerPath);
-				var confirmed = await ConfirmAsync(
-					AppLanguage.C("确认更新"),
-					AppLanguage.C("更新包校验通过，是否立即更新？"),
-					AppLanguage.C("立即更新"));
-				if (!confirmed)
-				{
-					ShowUpdateReady();
-					return;
-				}
-				UpdateActionButton.IsEnabled = false;
-				ShowUpdateProgress(AppLanguage.C("正在启动更新..."));
-				_updateService.LaunchUpdater(_availableUpdate, _downloadedInstallerPath);
+				if (!await AllowDiscardAsync() || _busy || _windowClosed) return;
+				_updateService.ValidateDownloadedInstaller(update, installer);
+				if (!await ConfirmAsync(AppLanguage.C("确认更新"),
+					L($"确认重启并安装 {update.VersionText}？", $"Restart and install {update.VersionText}?"),
+					AppLanguage.T("Restart now"))) return;
+				if (!_busy && !_windowClosed && ReferenceEquals(_availableUpdate, update))
+					_updateService.LaunchUpdater(update, installer);
 			}
 			catch (Exception ex) { ShowUpdateError(ex); }
 			return;
 		}
-		_updateDownloadCancellation = new CancellationTokenSource();
-		UpdateActionButton.IsEnabled = false;
-		SetBusy(true);
+		using var download = new CancellationTokenSource();
+		_updateDownloadCancellation = download;
+		_updateFailed = false;
+		SetBusy(true, AppLanguage.C("正在下载更新..."));
 		try
 		{
-			ShowUpdateProgress(AppLanguage.C("正在下载更新..."));
-			_updateDownloadCompleted = false;
 			var progress = new Progress<double>(value =>
 			{
-				if (!_updateDownloadCompleted)
-					ShowUpdateProgress(AppLanguage.F("Downloading update {0}%", Math.Round(value)));
+				if (!_windowClosed && ReferenceEquals(download, _updateDownloadCancellation))
+					SetProgress(AppLanguage.F("Downloading update {0}%", Math.Round(value)));
 			});
-			_downloadedInstallerPath = await _updateService.DownloadAsync(_availableUpdate, progress, _updateDownloadCancellation.Token);
-			_updateDownloadCompleted = true;
-			ShowUpdateReady();
+			_downloadedInstallerPath = await _updateService.DownloadAsync(update, progress, download.Token);
+			if (_windowClosed) return;
+			SetStatus(AppLanguage.T("Update is ready"));
+			ShowSuccess(AppLanguage.T("Update is ready"), L("在“更多”中重启并安装", "Restart and install from More"), task: NoticeTask.Update);
 		}
-		catch (OperationCanceledException)
-		{
-			UpdatePanel.Visibility = Visibility.Collapsed;
-		}
-		catch (Exception ex)
-		{
-			ShowUpdateError(ex);
-		}
+		catch (Exception ex) { if (!_windowClosed) ShowUpdateError(ex); }
 		finally
 		{
-			_updateDownloadCancellation.Dispose();
 			_updateDownloadCancellation = null;
-			SetBusy(false);
+			if (!_windowClosed)
+			{
+				RefreshUpdateMenu();
+				SetBusy(false);
+			}
 		}
 	}
 
 	private void ShowUpdateError(Exception exception)
 	{
-		if (!_updateActionPending || _availableUpdate == null) return;
 		_downloadedInstallerPath = null;
-		_updateDownloadCompleted = false;
-		UpdateSummaryText.Text = AppLanguage.C("更新失败");
-		UpdateActionButton.Content = AppLanguage.T("Download again");
-		UpdateActionButton.IsEnabled = true;
-		UpdateActionButton.Visibility = Visibility.Visible;
-		ApplyUpdateSeverity(InfoBarSeverity.Error);
-		UpdatePanel.Visibility = Visibility.Visible;
-		UpdateDismissButton.IsEnabled = true;
-		UpdateDismissButton.Visibility = Visibility.Visible;
-		SetErrorStatus(exception.Message);
+		_updateFailed = true;
+		RefreshUpdateMenu();
+		ShowError(AppLanguage.C("更新失败"), exception, NoticeTask.Update);
 	}
+
+	private void TitleRootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => QueueTitleLayout();
 
 	private void MainWindow_Closed(object sender, WindowEventArgs args)
 	{
+		_windowClosed = true;
+		if (TitleSurface.XamlRoot != null) TitleSurface.XamlRoot.Changed -= TitleRootChanged;
+		_updateDownloadCancellation?.Cancel();
 		AppLanguage.Changed -= AppLanguage_Changed;
-		_successMessageTimer.Stop();
+		_noticeTimer?.Stop();
 		ClearPendingPlan();
 		if (_appWindow != null) _appWindow.Changed -= AppWindow_Changed;
+		if (_appWindow != null) _appWindow.Closing -= AppWindow_Closing;
 	}
 
 	private async Task RefreshGamesAsync()
 	{
 		if (_busy) return;
+		var selected = (GameList.SelectedItem as GameItem)?.Package;
+		if (!await AllowDiscardAsync()) return;
+		_preferredDir = _context?.UserContainer.Dir;
 		SetBusy(true, AppLanguage.C("正在扫描游戏..."));
-		HideMessage();
+		RiskAlert.IsOpen = false;
+		ClearNotices();
 		try
 		{
 			ClearPendingPlan();
@@ -387,7 +433,7 @@ public sealed partial class MainWindow : Window
 			_supportsBatch = false;
 			_supportsExport = false;
 			_repository.OverrideWgsPath = null;
-			_users.Clear();
+			SetAccounts(new(), null);
 			_exportPreview.Clear();
 			GameList.SelectedItem = null;
 			Workspace.Visibility = Visibility.Collapsed;
@@ -398,14 +444,15 @@ public sealed partial class MainWindow : Window
 			var catalog = GameCatalog.ReadEffectiveGameCatalog(AppLanguage.Culture);
 				var registered = catalog.Games;
 				var packageNames = InstalledPackageNameCatalog.Load();
-				var saveGames = GameCatalog.DiscoverUserGames(registered, _sources)
+				var inspections = _sources.Wgs.InspectPackages();
+				var saveGames = GameCatalog.DiscoverUserGames(registered, _sources, inspections)
 					.Select(x => GameDisplayNameResolver.ResolveUnregistered(x, packageNames.Find))
 					.ToList();
-				var inspections = _sources.Wgs.InspectPackages();
 				var games = GamePresenceDiscovery.Merge(registered, saveGames, packageNames.Games, inspections);
 				return (registered, games, packageNames, catalog.Warning);
 			});
 
+			_accountLabels = new XboxAccountLabelResolver();
 			_registeredGames = result.registered;
 			_packageNames = result.packageNames;
 			_allGames.Clear();
@@ -414,44 +461,121 @@ public sealed partial class MainWindow : Window
 				null,
 				x.IsInstalled,
 				x.SaveState,
-				_operationHistory.FindReplacement(x.Game.Package))));
-			ApplyGameFilter();
+				_operationHistory.FindReplacement(x.Game.Package), _packageNames.FindLogo(x.Game.Package))));
+			RefreshGameList();
 			GameCountText.Text = _allGames.Count.ToString();
 			var saveCount = _allGames.Count(x => x.HasLocalSave);
 			SetStatus(_allGames.Count == 0
 				? AppLanguage.C("未检测到游戏")
 				: AppLanguage.F("Detected {0} games, {1} with local saves", _allGames.Count, saveCount));
 			if (!string.IsNullOrWhiteSpace(result.Warning))
-				ShowMessage(AppLanguage.C("本机游戏配置异常"), result.Warning, InfoBarSeverity.Warning);
+			{
+				var backup = result.Warning.Contains("上一次有效备份");
+				ShowWarning(AppLanguage.C("本机游戏配置异常"), new(
+					backup ? L("已改用上一次有效的配置。", "Using the last valid configuration.")
+						: L("仅加载了内置配置。", "Only bundled settings were loaded."),
+					L("部分游戏的识别结果可能不同，游戏存档未改动。", "Game detection may differ. Saves are unchanged."),
+					L("保留原配置，检查本机配置文件和访问权限后刷新。", "Keep the original configuration. Check the file and permissions, then refresh.")), NoticeTask.Catalog);
+			}
 			else if (_allGames.Count == 0)
-				ShowMessage(AppLanguage.C("未检测到游戏"), AppLanguage.C("未找到有效的 Xbox 游戏安装或本地存档。"), InfoBarSeverity.Informational);
+				ShowNotice(new(NoticeTask.Scan, AppLanguage.C("未检测到游戏"), L("确认游戏已安装并在本机保存过进度，然后刷新。", "Install a game, save locally and refresh."), InfoBarSeverity.Informational));
 		}
 		catch (Exception ex)
 		{
-			ShowError(AppLanguage.C("扫描游戏失败"), ex);
+			ShowError(AppLanguage.C("扫描游戏失败"), ex, NoticeTask.Scan);
 		}
 		finally
 		{
 			SetBusy(false);
 		}
+		GameList.SelectedItem = _visibleGames.FirstOrDefault(g => g.Package == selected)
+			?? _visibleGames.FirstOrDefault(g => g.HasLocalSave) ?? _visibleGames.FirstOrDefault();
 	}
 
-	private void ApplyGameFilter()
+	private void RefreshGameList()
 	{
-		var query = SearchBox.Text.Trim();
-		_visibleGames.Clear();
-		foreach (var item in _allGames.Where(x =>
-			string.IsNullOrWhiteSpace(query) ||
-			x.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-			x.Package.Contains(query, StringComparison.OrdinalIgnoreCase)))
+		var previous = GameList.SelectedItem as GameItem;
+		_filtering = true;
+		try
 		{
-			_visibleGames.Add(item);
+			_visibleGames.Clear();
+			foreach (var item in _allGames) _visibleGames.Add(item);
+			if (previous != null && _visibleGames.Contains(previous)) GameList.SelectedItem = previous;
+			GameCountText.Text = _visibleGames.Count.ToString();
+			SearchBox.Text = "";
+			SearchBox.ItemsSource = null;
 		}
+		finally { _filtering = false; }
 	}
 
-	private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+	private List<GameItem> Matches(string query) => _allGames.Where(x =>
+		x.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
+		x.Package.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+		x.Game.Names?.Values.Any(n => n.Contains(query, StringComparison.CurrentCultureIgnoreCase)) == true).ToList();
+
+	private void SearchBox_TextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
 	{
-		ApplyGameFilter();
+		if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+		var query = sender.Text.Trim();
+		sender.ItemsSource = query.Length == 0 ? null : Matches(query);
+	}
+
+	private void SearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+	{
+		var game = args.ChosenSuggestion as GameItem;
+		if (game == null)
+		{
+			var results = Matches(args.QueryText.Trim());
+			if (results.Count != 1)
+			{
+				sender.ItemsSource = results;
+				sender.IsSuggestionListOpen = results.Count > 0;
+				if (results.Count == 0) SetStatus(L("未找到匹配的游戏", "No matching game"));
+				return;
+			}
+			game = results[0];
+		}
+		ChooseGame(game);
+	}
+
+	private void LibraryFlyout_Opening(object sender, object args)
+	{
+		foreach (var game in _visibleGames)
+			game.LibraryCheck = ReferenceEquals(game, GameList.SelectedItem) ? Visibility.Visible : Visibility.Collapsed;
+		if (GameList.SelectedItem != null) LibraryList.ScrollIntoView(GameList.SelectedItem);
+	}
+
+	private void LibraryList_Click(object sender, ItemClickEventArgs args)
+	{
+		LibraryFlyout.Hide();
+		if (args.ClickedItem is GameItem game) ChooseGame(game);
+	}
+
+	private void ChooseGame(GameItem game)
+	{
+		if (_busy || !_visibleGames.Contains(game)) return;
+		SearchBox.Text = "";
+		GameList.SelectedItem = game;
+		GameList.ScrollIntoView(game);
+	}
+
+	private async Task LoadBrandIconAsync()
+	{
+		try
+		{
+			using var input = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "app.ico"));
+			using var stream = input.AsRandomAccessStream();
+			var decoder = await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+			var frame = await decoder.GetFrameAsync(0);
+			for (uint i = 1; i < decoder.FrameCount && frame.PixelWidth < 64; i++)
+				frame = await decoder.GetFrameAsync(i);
+			using var pixels = await frame.GetSoftwareBitmapAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+				Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+			var icon = new Microsoft.UI.Xaml.Media.Imaging.SoftwareBitmapSource();
+			await icon.SetBitmapAsync(pixels);
+			BrandImage.Source = icon;
+		}
+		catch { BrandImage.Visibility = Visibility.Collapsed; }
 	}
 
 	private void LoadDemoState()
@@ -464,22 +588,20 @@ public sealed partial class MainWindow : Window
 			new GameItem(new GameInfo("Palworld", "PocketpairInc.Palworld_ad4psfrxyesvt", "palworld", null), null, true, LocalSaveState.Available, null)
 		};
 		_allGames.AddRange(samples);
-		ApplyGameFilter();
+		RefreshGameList();
+		_filtering = true;
 		GameList.SelectedIndex = 0;
+		_filtering = false;
 		GameCountText.Text = samples.Length.ToString();
 		_users.Add(CreateUserItem(new UserContainerFolder("00000001", @"C:\Demo\wgs\00000001_1")));
-		_suppressUserSelection = true;
-		UserCombo.SelectedIndex = 0;
-		_suppressUserSelection = false;
+		SetAccounts(_users, _users[0]);
 		SelectedGameName.Text = samples[0].Name;
-		SelectedGamePackage.Text = samples[0].Package;
+		SaveSummary.Text = L("8 个文件", "8 files");
 		UpdateSelectedGameStatus(samples[0]);
-		SavePathBox.Text = @"C:\Demo\wgs\00000001_1";
 		TargetCountText.Text = AppLanguage.F("{0} exportable files", 8);
-		_preview.Add(new PreviewItem("Profile/ProfileData", ImportPreviewStatus.Replace));
-		_preview.Add(new PreviewItem("SaveGame/Slot01.sav", ImportPreviewStatus.Replace));
-		_preview.Add(new PreviewItem("Settings/UserSettings", ImportPreviewStatus.Keep));
-		_preview.Add(new PreviewItem("screenshots/preview.png", ImportPreviewStatus.Ignore));
+		_preview.Add(new PreviewItem("Profile/ProfileData", ImportPreviewStatus.Replace, "Player/Profile/ProfileData", "12 KB", "14 KB", ""));
+		_preview.Add(new PreviewItem("SaveGame/Slot01.sav", ImportPreviewStatus.Replace, "Player/SaveGame/Slot01.sav", "5.4 MB", "5.9 MB", ""));
+		_preview.Add(new PreviewItem("Settings/UserSettings", ImportPreviewStatus.Keep, null, "12 KB", "", ""));
 		_exportPreview.Add(new ExportPreviewItem("Profile/ProfileData"));
 		_exportPreview.Add(new ExportPreviewItem("SaveGame/Slot01.sav"));
 		_exportPreview.Add(new ExportPreviewItem("SaveGame/Slot02.sav"));
@@ -490,7 +612,7 @@ public sealed partial class MainWindow : Window
 		_exportPreview.Add(new ExportPreviewItem("Profile/PlayerStats"));
 		UpdatePreviewCounts();
 		SourcePathBox.Text = @"D:\Saves\ForzaHorizon5.zip";
-		PreviewHint.Text = AppLanguage.IsChinese ? "演示预览：尚未写入存档" : "Demo preview: nothing has been written";
+		_supportsBatch = true;
 		Workspace.Visibility = Visibility.Visible;
 		EmptyState.Visibility = Visibility.Collapsed;
 		_busy = false;
@@ -498,7 +620,7 @@ public sealed partial class MainWindow : Window
 		BrowseSourceButton.IsEnabled = false;
 		ApplyButton.IsEnabled = false;
 		ExportButton.IsEnabled = false;
-		ShowMessage(AppLanguage.C("视觉检查模式"), AppLanguage.C("演示数据不会读取或写入真实存档。"), InfoBarSeverity.Informational);
+		ShowNotice(new(NoticeTask.General, AppLanguage.C("视觉检查模式"), AppLanguage.C("演示数据不会读取或写入真实存档。"), InfoBarSeverity.Informational));
 		SetStatus(AppLanguage.C("视觉检查模式"));
 	}
 
@@ -511,76 +633,108 @@ public sealed partial class MainWindow : Window
 		ApplyLanguage();
 		_packageNames = InstalledPackageNameCatalog.Load();
 		foreach (var game in _allGames) game.ApplyLanguage(_packageNames);
-		ApplyGameFilter();
+		RefreshGameList();
 		if (GameList.SelectedItem is GameItem selectedGame)
 		{
 			SelectedGameName.Text = selectedGame.Name;
 			UpdateSelectedGameStatus(selectedGame);
 		}
-		if (!string.IsNullOrWhiteSpace(_messageDetailsTitle))
-			HideMessage();
+		if (_notices.FirstOrDefault()?.Severity is InfoBarSeverity.Success or InfoBarSeverity.Informational) DismissNotice();
 	}
 
 	private void ApplyLanguage()
 	{
+		void Name(DependencyObject element, string title) =>
+			Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(element, AppLanguage.T(title));
+		Name(RefreshButton, "Rescan games");
+		Name(MoreButton, "More");
+		Name(ToastDismiss, "Dismiss notification");
+		Name(SearchBox, "Search games or package names");
+		Name(GameList, "Xbox games");
+		Name(CustomPathButton, "Add WGS path...");
+		Name(UserButton, "Save account");
+		Name(ExportMode, L("导出格式", "Export format"));
 		Title = AppLanguage.T("XGP Save Assistant");
 		AppTitleText.Text = AppLanguage.T("XGP Save Assistant");
-		AppSubtitleText.Text = AppLanguage.T("Local save management");
-		MessageDetailsButton.Content = AppLanguage.T("View details");
-		MessageActionButton.Content = _updateActionPending ? AppLanguage.T("Install update") : AppLanguage.T("Verified");
-		UpdateActionButton.Content = !string.IsNullOrWhiteSpace(_downloadedInstallerPath)
-			? AppLanguage.T("Restart now")
-			: AppLanguage.T("Install update");
-		if (_updateActionPending && string.IsNullOrWhiteSpace(_downloadedInstallerPath))
-			UpdateSummaryText.Text = AppLanguage.T("New version available: update ready");
-		UpdateDismissButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("Dismiss notification"));
-		DismissMessageButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("Dismiss notification"));
+		RiskDetailsButton.Content = MessageDetailsButton.Content = AppLanguage.T("View details");
+		ToastOpen.Content = L("打开文件夹", "Open folder");
+		ToolTipService.SetToolTip(ToastDismiss, AppLanguage.T("Dismiss notification"));
 		RefreshButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("Rescan games"));
-		MoreButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("More"));
+		RefreshUpdateMenu();
 		InstructionsMenuItem.Text = AppLanguage.T("Instructions");
-		CheckUpdatesMenuItem.Text = AppLanguage.T("Check for updates");
 		LanguageMenuItem.Text = AppLanguage.T("Language");
 		ChineseLanguageMenuItem.Text = AppLanguage.IsChinese ? "简体中文 ✓" : "简体中文";
 		EnglishLanguageMenuItem.Text = AppLanguage.IsChinese ? "English" : "English ✓";
 		AboutMenuItem.Text = AppLanguage.T("About");
-		GamesHeadingText.Text = AppLanguage.T("Xbox games");
+		ToolTipService.SetToolTip(CustomPathButton, AppLanguage.T("Add WGS path..."));
+		SetAccounts(_users, _selectedUser);
+		GamesHeadingText.Text = L("游戏库", "Library");
+		FolderText.Text = L("存档目录", "Save folder");
+		ChangedText.Text = L("待替换", "To replace");
+		SameText.Text = L("内容相同", "Identical");
+		ExtraText.Text = L("未匹配", "Unmatched");
+		ArchiveExtraText.Text = L("另存未匹配文件", "Save unmatched files");
+		RematchText.Text = L("重新匹配", "Match again");
+		BackToReview.Content = L("返回预览", "Back to preview");
+		CancelReview.Content = AppLanguage.T("Cancel");
+		RecentTitle.Text = L("最近备份", "Latest backup");
+		LocalEmpty.Text = L("暂无可显示的存档", "No saves to show");
 		SearchBox.PlaceholderText = AppLanguage.T("Search games or package names");
-		AddPathText.Text = AppLanguage.T("Add WGS path...");
 		EmptyTitleText.Text = AppLanguage.T("Select a game to begin");
 		EmptyDescriptionText.Text = AppLanguage.T("View installation, configuration, and local save status");
-		UserCombo.Header = AppLanguage.T("Save account");
-		ReplaceTab.Header = AppLanguage.T("Replace");
-		ExportTab.Header = AppLanguage.T("Export");
-		SavesTab.Header = AppLanguage.T("Saves and backups");
-		SourcePathBox.PlaceholderText = AppLanguage.T("Select a file or drag in a file/folder");
-		BrowseSourceButton.Content = AppLanguage.T("Select source");
-		ReplaceLabelText.Text = AppLanguage.T("Replace");
-		KeepLabelText.Text = AppLanguage.T("Keep");
-		IgnoreLabelText.Text = AppLanguage.T("Ignore source");
-		PreviewStatusHeaderText.Text = AppLanguage.T("Status");
-		PreviewPathHeaderText.Text = AppLanguage.T("Logical path");
-		ApplyButton.Content = AppLanguage.T("Apply replacement");
-		ExportTitleText.Text = AppLanguage.T("Export current save");
-		ExportDescriptionText.Text = AppLanguage.T("Export does not modify the local save. Keep an original copy before replacing.");
-		ExportButton.Content = AppLanguage.T("Export folder");
+		ReplaceLabel.Text = AppLanguage.T("Replace");
+		ExportLabel.Text = AppLanguage.T("Export");
+		SavesLabel.Text = L("备份", "Backups");
+		ChooseFileText.Text = L("选择文件", "Choose file");
+		ChooseFolderText.Text = L("选择文件夹", "Choose folder");
+		Name(BrowseSourceButton, ChooseFileText.Text);
+		Name(BrowseFolderButton, ChooseFolderText.Text);
+		Name(LibraryButton, GamesHeadingText.Text);
+		Name(ReplaceTab, ReplaceLabel.Text);
+		Name(ExportTab, ExportLabel.Text);
+		Name(SavesTab, SavesLabel.Text);
+		Name(FolderLink, FolderText.Text);
+		Name(ArchiveExtraButton, ArchiveExtraText.Text);
+		ExportButton.Content = L("导出", "Export");
+		ModeZip.Content = L("ZIP 压缩包", "ZIP archive");
+		ModeFiles.Content = L("普通文件夹", "PC files");
 		ExportTypeHeaderText.Text = AppLanguage.T("Type");
 		ExportPathHeaderText.Text = AppLanguage.T("Export path");
-		CurrentSaveTitleText.Text = AppLanguage.T("Current save");
-		OpenSaveButton.Content = AppLanguage.T("Open");
-		BackupTitleText.Text = AppLanguage.T("Automatic backup folder");
-		BackupDescriptionText.Text = AppLanguage.T("A separate backup is created before every write; one-click restore is not available.");
-		OpenBackupsButton.Content = AppLanguage.T("Open");
-		StatusText.Text = AppLanguage.T("Ready");
-		if (string.IsNullOrWhiteSpace(SourcePathBox.Text)) PreviewHint.Text = AppLanguage.T("No source selected");
-		if (string.IsNullOrWhiteSpace(SavePathBox.Text)) SavePathBox.Text = AppLanguage.T("Save not selected");
+		OpenSaveButton.Content = L("存档目录", "Save folder");
+		BackupTitleText.Text = L("自动备份", "Automatic backups");
+		BackupEmpty.Text = L("当前账户暂无备份", "No backups for this account");
+		BackupExportButton.Content = L("导出 ZIP", "Export ZIP");
+		RestoreButton.Content = L("预览恢复", "Preview restore");
+		OpenBackupsButton.Content = L("备份目录", "Backup folder");
+		ToolTipService.SetToolTip(ClearSourceButton, L("取消预览", "Discard preview"));
+		Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ClearSourceButton, L("取消预览", "Discard preview"));
+		EmptyDescriptionText.Text = "";
+		SetStatus(AppLanguage.T("Ready"));
+		SetDropState();
+		UpdatePreviewCounts();
+		UpdateBackups();
 	}
 
 	private async void GameList_SelectionChanged(object sender, SelectionChangedEventArgs e)
 	{
-		if (_busy) return;
+		if (_busy || _filtering) return;
+		if (_pendingPlan != null && e.RemovedItems.FirstOrDefault() is GameItem previous)
+		{
+			var requested = GameList.SelectedItem as GameItem;
+			_filtering = true;
+			GameList.SelectedItem = previous;
+			_filtering = false;
+			if (requested != null && await AllowDiscardAsync())
+			{
+				ClearPendingPlan();
+				ChooseGame(requested);
+			}
+			else GameList.ScrollIntoView(previous);
+			return;
+		}
 		if (GameList.SelectedItem is not GameItem item)
 		{
-			_exportPreview.Clear();
+			ResetSelection();
 			Workspace.Visibility = Visibility.Collapsed;
 			EmptyState.Visibility = Visibility.Visible;
 			return;
@@ -588,24 +742,17 @@ public sealed partial class MainWindow : Window
 
 		var loadSelectedUser = false;
 		SetBusy(true, AppLanguage.C("正在读取存档账户..."));
-		HideMessage();
+		ClearNotices(keepCatalog: true);
 		try
 		{
-			ClearPendingPlan();
-			_context = null;
-			_supportsBatch = false;
-			_supportsExport = false;
+			ResetSelection();
 			_repository.OverrideWgsPath = item.OverrideWgsPath;
 			SelectedGameName.Text = item.Name;
-			SelectedGamePackage.Text = item.Package;
+			ToolTipService.SetToolTip(SelectedGameName, item.Package);
 			UpdateSelectedGameStatus(item);
 			Workspace.Visibility = Visibility.Visible;
 			EmptyState.Visibility = Visibility.Collapsed;
-			_suppressUserSelection = true;
-			_users.Clear();
-			UserCombo.SelectedItem = null;
-			_suppressUserSelection = false;
-			SavePathBox.Text = string.Empty;
+			SetAccounts(new(), null);
 			TargetCountText.Text = item.HasLocalSave ? AppLanguage.C("正在读取本地存档") : AppLanguage.C("未发现本地存档");
 
 			if (!item.HasLocalSave)
@@ -613,65 +760,89 @@ public sealed partial class MainWindow : Window
 				PreviewHint.Text = AppLanguage.C("尚未发现可用存档");
 				if (item.SaveState == LocalSaveState.Invalid)
 				{
-					ShowMessage(
-						AppLanguage.C("存档结构异常"),
-						"检测到了 WGS 账户目录，但索引缺失、损坏或没有可读取的存档文件。",
-						InfoBarSeverity.Warning);
-					SetStatus(AppLanguage.F("Save structure is invalid for {0}", item.Name));
+					ShowWarning(AppLanguage.C("存档结构异常"), new(
+						L("发现了存档目录，但无法读取有效的存档。", "A save folder was found, but its contents could not be read."),
+						L("索引可能不完整，或还没有可读的文件。助手没有修改存档。", "The index may be incomplete or no files are readable. Saves were not changed."),
+						L("请勿删除存档目录。核对账户，等游戏同步结束并退出后再刷新。", "Keep the save folder. Check the account, wait for sync, exit the game and refresh.")),
+						NoticeTask.Read, saveRisk: true);
+					SetStatus(AppLanguage.T("Ready"));
 					return;
 				}
+				var create = L("请先启动游戏并保存一次，退出游戏后刷新。", "Save once in the game, exit and refresh.");
 				if (item.IsConfigured)
-					ShowMessage(
-						AppLanguage.C("游戏已安装，尚未发现存档"),
-						"请先启动游戏并完成一次存档，然后返回刷新。",
-						InfoBarSeverity.Informational);
+					ShowNotice(new(NoticeTask.Read, AppLanguage.C("游戏已安装，尚未发现存档"), create, InfoBarSeverity.Informational));
 				else
-					ShowMessage(
-						AppLanguage.C("游戏已安装，但尚未配置"),
-						"当前 games.json 没有该游戏的配置；生成存档后仍可作为候选项目检测。",
-						InfoBarSeverity.Warning);
+					ShowWarning(AppLanguage.C("游戏已安装，但尚未配置"), new(
+						L("尚未发现本地存档。", "No local save was found."),
+						L("有本地存档后，助手才能尝试识别文件格式。", "Local saves are needed to detect the file format."), create), NoticeTask.Read);
 				SetStatus(AppLanguage.IsChinese ? $"{item.Name} 已安装，未发现本地存档" : $"{item.Name} is installed, but no local save was found");
 				return;
 			}
 
 			var source = _sources.Resolve(item.Game);
-			var locations = await Task.Run(() => source.FindUserContainers(item.Game).ToList());
-			_suppressUserSelection = true;
-			_users.Clear();
-			foreach (var location in locations) _users.Add(CreateUserItem(location));
-			if (_users.Count == 0)
+			var locations = await Task.Run(() => Accounts(source, item));
+			if (locations.Count == 0)
 				throw new InvalidDataException("尚未找到可用存档，请先启动游戏并完成一次存档。");
-			UserCombo.SelectedIndex = 0;
-			_suppressUserSelection = false;
-			loadSelectedUser = true;
+			var active = locations.Where(x => _accountLabels.IsCurrent(x.Location)).ToList();
+			var preferred = locations.FirstOrDefault(x => x.Location.Dir == _preferredDir);
+			_preferredDir = null;
+			SetAccounts(locations, preferred ?? (locations.Count == 1 ? locations[0] :
+				active.Count == 1 ? active[0] : null));
+			loadSelectedUser = _selectedUser != null;
 			SetStatus(AppLanguage.F("Read {0} save accounts", locations.Count));
 		}
 		catch (Exception ex)
 		{
-			ShowError(AppLanguage.C("读取存档失败"), ex);
+			ShowError(AppLanguage.C("读取存档失败"), ex, NoticeTask.Read);
 		}
 		finally
 		{
-			_suppressUserSelection = false;
 			SetBusy(false);
 		}
 		if (loadSelectedUser) await LoadSelectedUserAsync();
 	}
 
-	private async void UserCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+	private void SetAccounts(List<UserItem> users, UserItem? selected)
 	{
-		if (_suppressUserSelection || _busy) return;
+		_users = users;
+		QueueTitleLayout();
+		_selectedUser = selected;
+		SingleAccount.Visibility = users.Count == 1 ? Visibility.Visible : Visibility.Collapsed;
+		UserButton.Visibility = users.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+		SingleUserName.Text = selected == null ? "" : _accountLabels.ShortName(selected.Location);
+		ToolTipService.SetToolTip(SingleUserName, selected?.Label);
+		SelectedUserText.Text = selected == null ? L("选择存档账户", "Choose account") :
+			users.Count(u => u.Location.UserTag == selected.Location.UserTag) == 1 ? SingleUserName.Text : selected.Label;
+		ToolTipService.SetToolTip(UserButton, selected?.Label ?? SelectedUserText.Text);
+		UserMenu.Items.Clear();
+		if (users.Count < 2) return;
+		foreach (var user in users)
+		{
+			var option = new MenuFlyoutItem { Text = user.Label, Tag = user };
+			if (ReferenceEquals(user, selected)) option.Icon = new FontIcon { Glyph = "\uE73E" };
+			ToolTipService.SetToolTip(option, user.Label);
+			option.Click += SelectAccount_Click;
+			UserMenu.Items.Add(option);
+		}
+	}
+
+	private async void SelectAccount_Click(object sender, RoutedEventArgs e)
+	{
+		if (_busy || sender is not MenuFlyoutItem { Tag: UserItem requested } || ReferenceEquals(requested, _selectedUser)) return;
+		if (!await AllowDiscardAsync() || _busy || !_users.Any(u => ReferenceEquals(u, requested))) return;
+		SetAccounts(_users, requested);
 		await LoadSelectedUserAsync();
 	}
 
 	private async Task LoadSelectedUserAsync()
 	{
 		_exportPreview.Clear();
-		if (UserCombo.SelectedItem is not UserItem user || GameList.SelectedItem is not GameItem game) return;
+		if (_selectedUser is not UserItem user || GameList.SelectedItem is not GameItem game) return;
 		SetBusy(true, AppLanguage.C("正在解析 WGS 结构..."));
 		try
 		{
-			ClearPendingPlan();
+			ResetSelection();
+			game.SetLastReplacement(_operationHistory.FindReplacement(game.Package, user.Location.UserTag));
 			var source = _sources.Resolve(game.Game);
 			var context = await Task.Run(() => source.CreateContext(game.Game, user.Location));
 			var structure = SaveStructureAnalyzer.Inspect(context);
@@ -701,59 +872,43 @@ public sealed partial class MainWindow : Window
 				}
 			}
 			UpdateSelectedGameStatus(game);
-			SavePathBox.Text = context.UserContainer.Dir;
-			var targetCount = context.Containers.Sum(x => x.Files.Count);
+			UpdateSaveInfo(context);
+			var targetCount = context.PgsSnapshot?.Files.Count ?? context.Containers.Sum(x => x.Files.Count);
 			TargetCountText.Text = AppLanguage.IsChinese
 				? $"{targetCount} 个 {context.Source.ToUpperInvariant()} 文件"
 				: $"{targetCount} {context.Source.ToUpperInvariant()} files";
 			await LoadExportPreviewAsync(context);
 			var operations = GameSaveHandlerRegistry.Resolve(context.Game).GetOperations(context);
-			_supportsBatch = operations.Any(x => x.Definition.Id == "replace-entries");
-			_supportsExport = operations.Any(x => x.Definition.Kind == OperationKind.Export);
-			PreviewHint.Text = _supportsBatch
-				? AppLanguage.C("尚未选择来源")
-				: structure.RejectionReason ?? AppLanguage.C("该游戏使用专用处理器，不支持通用替换");
-			if (game.HasPendingVerification)
-				ShowPendingVerification(game);
-			else if (string.Equals(context.Game.SupportStatus, GameSupportStatuses.Unsupported, StringComparison.OrdinalIgnoreCase))
-				ShowMessage(AppLanguage.C("当前游戏不受支持"), AppLanguage.C("配置已明确标记为不支持，未提供导出或替换操作。"), InfoBarSeverity.Warning);
-			else if (configurationError != null)
-				ShowMessage(
-					AppLanguage.C("验证记录有效，但配置更新失败"),
-					AppLanguage.C("内置配置保持原样；请检查本机应用数据目录的写入权限。"),
-					InfoBarSeverity.Warning,
-					configurationError.Message);
+			_supportsBatch = _exportPreview.Count > 0 && structure.IsDetected && context.PgsSnapshot == null &&
+				operations.Any(x => x.Definition.Id == "replace-entries");
+			_supportsExport = _exportPreview.Count > 0;
+			game.SetCapabilities(_supportsBatch, _supportsExport);
+			if (!_supportsBatch && _supportsExport && ReferenceEquals(WorkspaceTabs.SelectedItem, ReplaceTab))
+				WorkspaceTabs.SelectedItem = ExportTab;
+			try { await LoadBackupsAsync(context); }
+			catch (Exception ex) { ShowError(L("备份读取失败", "Cannot read backups"), ex, NoticeTask.Backups); }
+			if (configurationError != null)
+				ShowWarning(AppLanguage.C("验证记录有效，但配置更新失败"), PlayerNotice.Failure(NoticeTask.Configuration, configurationError, AppLanguage.IsChinese), NoticeTask.Configuration);
 			else if (configurationNameCanceled)
-				ShowMessage(
-					AppLanguage.C("尚未更新游戏配置"),
-					AppLanguage.C("确认中英文名称后才能保存本机游戏配置。"),
-					InfoBarSeverity.Warning);
-			else if (!game.IsLocallyVerified &&
-				string.Equals(context.Game.SupportStatus, GameSupportStatuses.Candidate, StringComparison.OrdinalIgnoreCase))
-			{
-				if (_supportsBatch)
-					ShowMessage(
-						AppLanguage.C("已临时识别存档格式"),
-						AppLanguage.C("当前结果可用于导出；选择替换来源后会再次核对所有安全映射，验证通过前不会保存配置。"),
-						InfoBarSeverity.Informational);
-				else
-					ShowMessage(AppLanguage.C("候选结构只读"), structure.RejectionReason ?? AppLanguage.C("当前结构无法建立唯一替换映射。"), InfoBarSeverity.Warning);
-			}
-			else if (!_supportsBatch)
-				ShowMessage(AppLanguage.C("当前存档只读"), AppLanguage.C("该游戏使用专用处理器，请使用控制台版本完成专用操作。"), InfoBarSeverity.Warning);
-			else if (!game.IsLocallyVerified &&
-				string.Equals(context.Game.SupportStatus, GameSupportStatuses.Untested, StringComparison.OrdinalIgnoreCase))
-				ShowMessage(AppLanguage.C("配置尚未验证"), AppLanguage.C("可以继续使用现有功能；请保留自动备份并在游戏中检查结果。"), InfoBarSeverity.Warning);
+				ShowWarning(AppLanguage.C("尚未更新游戏配置"), new(AppLanguage.C("确认中英文名称后才能保存本机游戏配置。"),
+					L("已保存的读档验证不受影响。", "Saved verification is unchanged."),
+					L("重新选择游戏，核对两个名称后确认。", "Reselect the game and confirm both names.")), NoticeTask.Configuration);
 			else if (promotedConfiguration != null)
-				ShowMessage(AppLanguage.C("已更新游戏配置"), AppLanguage.C("本机验证结果已持久保存，后续版本会自动读取。"), InfoBarSeverity.Success);
-		SetStatus(AppLanguage.F("Loaded {0} save files", targetCount));
+				ShowSuccess(AppLanguage.C("已更新游戏配置"), AppLanguage.C("本机验证结果已持久保存，后续版本会自动读取。"), task: NoticeTask.Configuration);
+			else if (!_supportsExport && !_supportsBatch && !_notices.Any(n => n.Severity == InfoBarSeverity.Error))
+				ShowWarning(L("暂无可用操作", "No available actions"), new(
+					L("暂时无法识别可用的存档文件。", "Could not identify usable saves."),
+					L("当前不能导出或替换，存档未改动。", "Export and replacement are unavailable. Saves are unchanged."),
+					L("核对账户，保存游戏并退出后刷新。若仍无法识别，当前格式可能不受支持。", "Check the account, save, exit and refresh. This format may not be supported.")), NoticeTask.Read);
+			if (_supportsBatch || _supportsExport)
+				SetStatus(AppLanguage.F("Loaded {0} save files", targetCount));
 		}
 		catch (Exception ex)
 		{
 			_context = null;
 			_supportsBatch = false;
 			_supportsExport = false;
-			ShowError(AppLanguage.C("解析存档失败"), ex);
+			ShowError(AppLanguage.C("解析存档失败"), ex, NoticeTask.Read);
 		}
 		finally
 		{
@@ -768,15 +923,19 @@ public sealed partial class MainWindow : Window
 			?? operations.FirstOrDefault(x => x.Definition.Kind == OperationKind.Export);
 	}
 
-	private async Task LoadExportPreviewAsync(GameSaveContext context)
+	private async Task LoadExportPreviewAsync(GameSaveContext context, bool afterWrite = false)
 	{
 		_exportPreview.Clear();
 		var operation = FindExportOperation(context);
-		if (operation == null || operation.GetParameters(context).Count > 0) return;
+		if (operation == null || operation.GetParameters(context).Count > 0)
+			{
+				TargetCountText.Text = L("此格式不支持直接导出", "Direct export unavailable");
+				return;
+			}
 
 		try
 		{
-			var outputNames = await Task.Run(async () =>
+			var outputs = await Task.Run(async () =>
 			{
 				using var workspace = new TempWorkspace();
 				var plan = (ExportPlan)await operation.PrepareAsync(
@@ -784,31 +943,42 @@ public sealed partial class MainWindow : Window
 					new OperationArguments(new Dictionary<string, object?>()),
 					workspace,
 					CancellationToken.None);
-				return plan.Files.Select(file => file.OutputName).ToList();
+				return plan.Files;
 			});
 
 			if (!ReferenceEquals(_context, context)) return;
-			foreach (var outputName in outputNames) _exportPreview.Add(new ExportPreviewItem(outputName));
-			TargetCountText.Text = AppLanguage.F("{0} exportable files", outputNames.Count);
+			foreach (var file in outputs) _exportPreview.Add(new ExportPreviewItem(file.OutputName));
+			ResolveNotice(NoticeTask.ExportPreview);
+			UpdateSaveInfo(context, outputs);
+			TargetCountText.Text = AppLanguage.F("{0} exportable files", outputs.Count);
 		}
-		catch
+		catch (Exception ex)
 		{
-			if (ReferenceEquals(_context, context)) _exportPreview.Clear();
+			if (!ReferenceEquals(_context, context)) return;
+			_exportPreview.Clear();
+			TargetCountText.Text = L("无法生成文件列表", "Cannot preview export");
+			if (afterWrite) throw;
+			ShowError(L("导出预览失败", "Export preview failed"), ex, NoticeTask.ExportPreview);
 		}
 	}
 
 	private async void BrowseSource_Click(object sender, RoutedEventArgs e)
 	{
-		var picker = new FileOpenPicker
+		var selected = _context;
+		try
 		{
-			ViewMode = PickerViewMode.List,
-			SuggestedStartLocation = PickerLocationId.Downloads,
-			SettingsIdentifier = "ReplacementSource"
-		};
-		picker.FileTypeFilter.Add("*");
-		InitializePicker(picker);
-		var file = await picker.PickSingleFileAsync();
-		if (file != null) await PreparePreviewAsync(file.Path);
+			var picker = new FileOpenPicker
+			{
+				ViewMode = PickerViewMode.List,
+				SuggestedStartLocation = PickerLocationId.Downloads,
+				SettingsIdentifier = "ReplacementSource"
+			};
+			picker.FileTypeFilter.Add("*");
+			InitializePicker(picker);
+			var file = await picker.PickSingleFileAsync();
+			if (file != null && ReferenceEquals(selected, _context)) await PreparePreviewAsync(file.Path);
+		}
+		catch (Exception ex) { ShowError(AppLanguage.C("无法导入来源"), ex, NoticeTask.Source); }
 	}
 
 	private void ReplaceArea_DragOver(object sender, DragEventArgs e)
@@ -833,10 +1003,12 @@ public sealed partial class MainWindow : Window
 
 		try
 		{
+			var selected = _context;
 			var sourcePath = await TryGetDroppedSourceAsync(e.DataView);
+			if (!ReferenceEquals(selected, _context)) return;
 			if (sourcePath == null)
 			{
-				ShowError(AppLanguage.C("无法导入来源"), new InvalidDataException(AppLanguage.C("请只拖入一个文件或文件夹。")));
+				ShowError(AppLanguage.C("无法导入来源"), new InvalidDataException("Drop only one file or folder."), NoticeTask.Source);
 				return;
 			}
 
@@ -844,7 +1016,7 @@ public sealed partial class MainWindow : Window
 		}
 		catch (Exception ex)
 		{
-			ShowError(AppLanguage.C("无法导入来源"), ex);
+			ShowError(AppLanguage.C("无法导入来源"), ex, NoticeTask.Source);
 		}
 	}
 
@@ -862,209 +1034,14 @@ public sealed partial class MainWindow : Window
 		};
 	}
 
-	private async Task PreparePreviewAsync(string sourcePath)
-	{
-		if (_context == null || _busy) return;
-		var context = _context;
-		var operation = GameSaveHandlerRegistry.Resolve(context.Game)
-			.GetOperations(context)
-			.FirstOrDefault(x => x.Definition.Id == "replace-entries");
-		if (operation == null)
-		{
-			ShowError(AppLanguage.C("无法替换"), new NotSupportedException(AppLanguage.C("当前游戏没有通用替换操作。")));
-			return;
-		}
-
-		SetBusy(true, AppLanguage.C("正在匹配目标文件..."));
-		ClearPendingPlan();
-		SourcePathBox.Text = sourcePath;
-		try
-		{
-			var prepared = await Task.Run(async () =>
-			{
-				var workspace = new TempWorkspace();
-				try
-				{
-					var arguments = new OperationArguments(
-						new Dictionary<string, object?> { ["batch-source"] = sourcePath });
-					var plan = (ImportPlan)await operation.PrepareAsync(
-						context, arguments, workspace, CancellationToken.None);
-					return (workspace, plan);
-				}
-				catch
-				{
-					workspace.Dispose();
-					throw;
-				}
-			});
-
-			if (!ReferenceEquals(_context, context))
-			{
-				prepared.workspace.Dispose();
-				return;
-			}
-			if (context.Game is UnregisteredGameInfo &&
-				!string.IsNullOrWhiteSpace(prepared.plan.DetectedHandler) &&
-				GameList.SelectedItem is GameItem selectedGame)
-			{
-				var detectedGame = context.Game with
-				{
-					Handler = prepared.plan.DetectedHandler!,
-					HandlerArgs = prepared.plan.DetectedHandlerArgs
-				};
-				var detectedContext = context with { Game = detectedGame };
-				var assessment = SaveStructureAnalyzer.Inspect(detectedContext);
-				if (!assessment.IsDetected ||
-					!string.Equals(
-						assessment.DetectedHandler,
-						prepared.plan.DetectedHandler,
-						StringComparison.OrdinalIgnoreCase))
-				{
-					prepared.workspace.Dispose();
-					throw new InvalidDataException(
-						assessment.RejectionReason ?? AppLanguage.C("来源辅助识别结果无法应用到当前 WGS 结构。"));
-				}
-
-				context = detectedContext;
-				_context = detectedContext;
-				selectedGame.UseCandidateConfiguration(detectedGame);
-				selectedGame.SetCurrentStructureFingerprint(assessment.Fingerprint);
-				UpdateSelectedGameStatus(selectedGame);
-				await LoadExportPreviewAsync(detectedContext);
-			}
-			_pendingWorkspace = prepared.workspace;
-			_pendingPlan = prepared.plan;
-			_preview.Clear();
-			foreach (var entry in prepared.plan.Preview ?? Array.Empty<ImportPreviewEntry>())
-				_preview.Add(new PreviewItem(entry));
-			UpdatePreviewCounts();
-			PreviewHint.Text = AppLanguage.F("Automatically detected and matched {0} target files", prepared.plan.Mutations.Count);
-			ShowMessage(AppLanguage.C("预览已生成"), AppLanguage.C("已结合来源文件核对存档格式；尚未写入，请检查替换、保留和忽略来源的数量。"), InfoBarSeverity.Success);
-			SetStatus(AppLanguage.C("预览已生成，尚未写入存档"));
-		}
-		catch (Exception ex)
-		{
-			ResetPreview();
-			ShowError(AppLanguage.C("无法生成替换预览"), ex);
-		}
-		finally
-		{
-			SetBusy(false);
-		}
-	}
-
-	private async void Apply_Click(object sender, RoutedEventArgs e)
-	{
-		if (_context == null || _pendingPlan == null || _pendingWorkspace == null || _busy) return;
-		var replaceCount = _pendingPlan.Mutations.Count;
-		var keepCount = _pendingPlan.Preview?.Count(x => x.Status == ImportPreviewStatus.Keep) ?? 0;
-		var confirmed = await ConfirmAsync(
-			AppLanguage.T("Confirm replacement"),
-			AppLanguage.IsChinese
-				? $"将替换 {replaceCount} 个文件，并保留 {keepCount} 个现有文件。\n\n继续前请关闭游戏和 Xbox 应用。"
-				: $"Replace {replaceCount} files and keep {keepCount} existing files.\n\nClose the game and Xbox app before continuing.",
-			AppLanguage.T("Continue replacement"));
-		if (!confirmed) return;
-
-		var context = _context;
-		var plan = _pendingPlan;
-		SetBusy(true, AppLanguage.C("正在备份并替换存档..."));
-		try
-		{
-			var result = await Task.Run(() => new OperationExecutor(_repository).ExecuteImport(context, plan));
-			var completedAt = DateTimeOffset.UtcNow;
-			var structureFingerprint = SaveStructureAnalyzer.Inspect(context).Fingerprint;
-			var historySaved = _operationHistory.TryRecordReplacement(
-				context.Game.Package,
-				completedAt,
-				result.AffectedFiles,
-				structureFingerprint,
-				context.Game.Handler,
-				context.Game.HandlerArgs);
-			if (GameList.SelectedItem is GameItem selectedGame)
-			{
-				selectedGame.SetLastReplacement(new ReplacementHistory(
-					completedAt,
-					result.AffectedFiles,
-					structureFingerprint,
-					Handler: context.Game.Handler,
-					HandlerArgs: context.Game.HandlerArgs));
-				UpdateSelectedGameStatus(selectedGame);
-			}
-		SetStatus(AppLanguage.F("Replaced {0} files", result.AffectedFiles));
-		await ShowDialogAsync(AppLanguage.C("操作完成"), AppLanguage.IsChinese
-			? $"已替换 {result.AffectedFiles} 个文件。\n\n备份位置：\n{result.BackupPath}"
-			: $"Replaced {result.AffectedFiles} files.\n\nBackup location:\n{result.BackupPath}");
-			ClearPendingPlan();
-			SourcePathBox.Text = string.Empty;
-			ShowMessage(
-				AppLanguage.C("替换完成，待游戏内验证"),
-					historySaved
-					? AppLanguage.C("最近操作已记录。请启动游戏检查存档，并保留本次自动备份。")
-					: AppLanguage.C("请启动游戏检查存档；本次替换历史未能保存，但不影响已经完成的替换。"),
-				historySaved ? InfoBarSeverity.Success : InfoBarSeverity.Warning);
-		}
-		catch (Exception ex)
-		{
-			ShowError(AppLanguage.C("替换失败"), ex);
-		}
-		finally
-		{
-			SetBusy(false);
-		}
-	}
-
-	private async void Export_Click(object sender, RoutedEventArgs e)
-	{
-		if (_context == null || _busy) return;
-		var destination = await PickExportFolderAsync();
-		if (destination == null) return;
-		var context = _context;
-		var operation = FindExportOperation(context);
-		if (operation == null)
-		{
-			ShowError(AppLanguage.C("无法导出"), new NotSupportedException(AppLanguage.C("当前游戏没有可用的导出操作。")));
-			return;
-		}
-		if (operation.GetParameters(context).Count > 0)
-		{
-			ShowError(AppLanguage.C("无法导出"), new NotSupportedException(AppLanguage.C("该游戏需要专用导出参数，请使用控制台版本。")));
-			return;
-		}
-
-		SetBusy(true, AppLanguage.C("正在导出存档..."));
-		try
-		{
-			var result = await Task.Run(async () =>
-			{
-				using var workspace = new TempWorkspace();
-				var plan = (ExportPlan)await operation.PrepareAsync(
-					context,
-					new OperationArguments(new Dictionary<string, object?>()),
-					workspace,
-					CancellationToken.None);
-				return new OperationExecutor(_repository).ExecuteExport(plan, destination);
-			});
-		SetStatus(AppLanguage.F("Exported {0} files", result.AffectedFiles));
-		await ShowDialogAsync(AppLanguage.C("导出完成"), AppLanguage.IsChinese
-			? $"已导出 {result.AffectedFiles} 个文件。\n\n位置：\n{result.OutputPath}"
-			: $"Exported {result.AffectedFiles} files.\n\nLocation:\n{result.OutputPath}");
-		}
-		catch (Exception ex)
-		{
-			ShowError(AppLanguage.C("导出失败"), ex);
-		}
-		finally
-		{
-			SetBusy(false);
-		}
-	}
-
 	private async void CustomPath_Click(object sender, RoutedEventArgs e)
 	{
 		if (_busy) return;
-		var selectedPath = await PickFolderAsync();
-		if (selectedPath == null) return;
+		string? selectedPath;
+		try { selectedPath = await PickFolderAsync(); }
+		catch (Exception ex) { ShowError(AppLanguage.C("添加 WGS 路径失败"), ex, NoticeTask.Read); return; }
+		if (selectedPath == null || !await AllowDiscardAsync()) return;
+		ClearPendingPlan();
 		var path = selectedPath;
 		if (File.Exists(Path.Combine(path, "containers.index")))
 			path = Directory.GetParent(path)?.FullName ?? path;
@@ -1086,14 +1063,14 @@ public sealed partial class MainWindow : Window
 				_operationHistory.FindReplacement(game.Package));
 			_allGames.RemoveAll(x => x.OverrideWgsPath != null && x.Game.Package == game.Package);
 			_allGames.Insert(0, item);
-			ApplyGameFilter();
+			RefreshGameList();
 			GameCountText.Text = _allGames.Count.ToString();
 			selectedItem = item;
 		}
 		catch (Exception ex)
 		{
 			_repository.OverrideWgsPath = previousOverrideWgsPath;
-			ShowError(AppLanguage.C("添加 WGS 路径失败"), ex);
+			ShowError(AppLanguage.C("添加 WGS 路径失败"), ex, NoticeTask.Read);
 		}
 		finally
 		{
@@ -1109,13 +1086,20 @@ public sealed partial class MainWindow : Window
 
 	private void OpenSave_Click(object sender, RoutedEventArgs e)
 	{
-		OpenDirectory(SavePathBox.Text);
+		try { if (_context != null) OpenDirectory(_context.UserContainer.Dir); }
+		catch (Exception ex) { ShowError(L("无法打开存档目录", "Cannot open saves"), ex, NoticeTask.Open); }
 	}
 
 	private void OpenBackups_Click(object sender, RoutedEventArgs e)
 	{
-		Directory.CreateDirectory(IoExtensions.BackupOutput);
-		OpenDirectory(IoExtensions.BackupOutput);
+		try
+		{
+			if (BackupList.SelectedItem is BackupRow row)
+				OpenDirectory(row.Path);
+			else
+				OpenDirectory(Directory.CreateDirectory(IoExtensions.BackupOutput).FullName);
+		}
+		catch (Exception ex) { ShowError(L("无法打开备份", "Cannot open backups"), ex, NoticeTask.Open); }
 	}
 
 	private async Task<string?> PickFolderAsync(
@@ -1183,32 +1167,11 @@ public sealed partial class MainWindow : Window
 		WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
 	}
 
-	private static void OpenDirectory(string path)
+	private void OpenDirectory(string path)
 	{
-		if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) return;
+		if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path)) throw new DirectoryNotFoundException(path);
 		Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
-	}
-
-	private void UpdatePreviewCounts()
-	{
-		ReplaceCount.Text = _preview.Count(x => x.Status == ImportPreviewStatus.Replace).ToString();
-		KeepCount.Text = _preview.Count(x => x.Status == ImportPreviewStatus.Keep).ToString();
-		IgnoreCount.Text = _preview.Count(x => x.Status == ImportPreviewStatus.Ignore).ToString();
-	}
-
-	private void ResetPreview()
-	{
-		_preview.Clear();
-		UpdatePreviewCounts();
-		PreviewHint.Text = AppLanguage.C("尚未生成有效预览");
-	}
-
-	private void ClearPendingPlan()
-	{
-		_pendingPlan = null;
-		_pendingWorkspace?.Dispose();
-		_pendingWorkspace = null;
-		ResetPreview();
+		ResolveNotice(NoticeTask.Open);
 	}
 
 	private void SetBusy(bool busy, string? message = null)
@@ -1217,148 +1180,152 @@ public sealed partial class MainWindow : Window
 		BusyRing.IsActive = busy;
 		BusyRing.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
 		RefreshButton.IsEnabled = !busy;
+		SearchBox.IsEnabled = !busy;
+		LibraryButton.IsEnabled = !busy;
+		RematchButton.IsEnabled = !busy;
+		ArchiveExtraButton.IsEnabled = !busy;
+		ShowExtrasButton.IsEnabled = !busy;
+		foreach (var game in _visibleGames)
+		{
+			game.VerificationVisibility = _context != null && _pendingPlan == null &&
+				ReferenceEquals(game, GameList.SelectedItem) && game.HasPendingVerification &&
+				GameCatalog.PackageEquals(_context.Game.Package, game.Package) &&
+				_selectedUser?.Location.Dir == _context.UserContainer.Dir
+				? Visibility.Visible : Visibility.Collapsed;
+		}
+		CancelReview.IsEnabled = !busy;
+		RecentButton.IsEnabled = !busy;
+		FolderLink.IsEnabled = !busy && _context != null;
+		WorkspaceTabs.IsEnabled = !busy;
+		MoreButton.IsEnabled = !busy;
+		MessageDetailsButton.IsEnabled = RiskDetailsButton.IsEnabled = !busy;
+		ClearSourceButton.IsEnabled = !busy;
+		BrowseFolderButton.IsEnabled = !busy && _context != null && _supportsBatch;
+		ExportMode.IsEnabled = !busy && _supportsExport;
+		UpdateBackups();
+		if (!busy) SetDropState();
 		GameList.IsEnabled = !busy;
-		UserCombo.IsEnabled = !busy && _users.Count > 0;
+		UserButton.IsEnabled = !busy && _users.Count > 1;
 		CustomPathButton.IsEnabled = !busy;
 		BrowseSourceButton.IsEnabled = !busy && _context != null && _supportsBatch;
 		ExportButton.IsEnabled = !busy && _context != null && _supportsExport;
 		ApplyButton.IsEnabled = !busy && _pendingPlan?.Mutations.Count > 0;
-		if (!string.IsNullOrWhiteSpace(message)) SetStatus(message);
+		if (!string.IsNullOrWhiteSpace(message)) SetProgress(message);
+		else if (!busy && _showingProgress)
+			SetStatus(_pendingPlan == null ? AppLanguage.T("Ready") : AppLanguage.C("预览已生成，尚未写入存档"));
 	}
 
 	private void SetStatus(string message)
 	{
 		StatusText.Text = message;
-		StatusText.ClearValue(TextBlock.ForegroundProperty);
+		ToolTipService.SetToolTip(StatusText, message);
+		_showingProgress = false;
 	}
 
-	private void SetErrorStatus(string message)
+	private void ShowVerificationFailure(VerificationResult result)
 	{
-		StatusText.Text = message;
-		StatusText.Foreground = new SolidColorBrush(ColorHelper.FromArgb(255, 196, 43, 28));
-	}
-
-	private void ShowMessage(string title, string message, InfoBarSeverity severity)
-	{
-		ShowMessageCore(title, message, severity, null);
-	}
-
-	private void ShowError(string title, Exception exception)
-	{
-		SetErrorStatus(title);
-		var details = DescribeError(exception);
-		ShowMessageCore(title, details.Summary, InfoBarSeverity.Error, details);
-	}
-
-	private void ShowMessage(string title, string message, InfoBarSeverity severity, string? technicalDetails)
-	{
-		var details = technicalDetails == null
-			? null
-			: new ErrorPresentation(message, message, AppLanguage.C("当前操作未完成。"), AppLanguage.C("请根据问题说明检查后重试。"), technicalDetails);
-		ShowMessageCore(title, message, severity, details);
-	}
-
-	private void ShowMessageCore(string title, string message, InfoBarSeverity severity, ErrorPresentation? details)
-	{
-		_successMessageTimer.Stop();
-		var summary = NormalizeMessage(message);
-		MessageSummaryText.Text = $"{title}：{summary}";
-		_messageDetailsTitle = details == null ? null : title;
-		_messageDetailsDescription = details?.Description;
-		_messageDetailsCause = details?.Cause;
-		_messageDetailsAction = details?.Action;
-		_messageDetailsDiagnostic = details?.Diagnostic;
-		MessageDetailsButton.Visibility = details == null ? Visibility.Collapsed : Visibility.Visible;
-		MessageActionButton.Visibility = Visibility.Collapsed;
-		MessageActionButton.IsEnabled = true;
-		ApplyMessageSeverity(severity);
-		MessagePanel.Visibility = Visibility.Visible;
-		if (severity == InfoBarSeverity.Success) _successMessageTimer.Start();
-	}
-
-	private static string NormalizeMessage(string message)
-	{
-		var parts = message.Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-		return string.Join(" ", parts);
-	}
-
-	private void ApplyMessageSeverity(InfoBarSeverity severity)
-	{
-		var (background, border, foreground, glyph) = severity switch
+		var (message, action) = result switch
 		{
-			InfoBarSeverity.Error => ("#FDE7E9", "#F1AEB5", "#B42318", "\uE783"),
-			InfoBarSeverity.Warning => ("#FFF4CE", "#E5C365", "#8A5B17", "\uE7BA"),
-			InfoBarSeverity.Success => ("#DDF3EC", "#93D2C0", "#176A55", "\uE73E"),
-			_ => ("#E8EEF5", "#B6C3D1", "#334155", "\uE946")
+			VerificationResult.MissingHistory => (L("未找到对应的替换记录。", "No matching replacement record was found."),
+				L("刷新列表，确认选择的是上次替换时的游戏和账户。", "Refresh and select the game and account used for the replacement.")),
+			VerificationResult.WriteFailed => (L("无法保存本机替换记录。", "Could not save the local history."),
+				L(@"请检查 %LOCALAPPDATA%\XgpSaveAssistant 的写入权限和磁盘空间，再确认读档。", @"Check free space and write access to %LOCALAPPDATA%\XgpSaveAssistant, then confirm again.")),
+			VerificationResult.MissingBaseline => (L("未找到与替换记录匹配的自动备份。", "No matching automatic backup was found."),
+				L("核对存档账户，在“备份”页确认原备份仍在。不要为验证而再次替换。", "Check the account and original backup in Backups. Do not replace again just to verify.")),
+			VerificationResult.InvalidMapping => (L("无法确认游戏和存档文件的对应关系。", "The save files could not be matched to the game."),
+				L("请退出游戏，核对存档目录和账户后刷新。", "Exit the game, check the save folder and account, then refresh.")),
+			VerificationResult.Incompatible => (L("当前账户或存档结构与替换记录不一致。", "The account or file layout differs from the replacement record."),
+				L("请核对游戏版本、账户和原有槽位。不能用另一份存档确认本次替换。", "Check the game version, account and original slots. A different save cannot verify this replacement.")),
+			_ => (L("存档或替换记录已变化。", "The saves or replacement history changed."),
+				L("等游戏同步完成后刷新，再确认读档。", "Wait for sync, refresh and confirm loading again."))
 		};
-
-		MessagePanel.Background = new SolidColorBrush(ColorHelper.FromArgb(255,
-			Convert.ToByte(background[1..3], 16), Convert.ToByte(background[3..5], 16), Convert.ToByte(background[5..7], 16)));
-		MessagePanel.BorderBrush = new SolidColorBrush(ColorHelper.FromArgb(255,
-			Convert.ToByte(border[1..3], 16), Convert.ToByte(border[3..5], 16), Convert.ToByte(border[5..7], 16)));
-		var foregroundBrush = new SolidColorBrush(ColorHelper.FromArgb(255,
-			Convert.ToByte(foreground[1..3], 16), Convert.ToByte(foreground[3..5], 16), Convert.ToByte(foreground[5..7], 16)));
-		MessageIcon.Glyph = glyph;
-		MessageIcon.Foreground = foregroundBrush;
-		MessageSummaryText.Foreground = foregroundBrush;
-	}
-
-	private void HideMessage()
-	{
-		_successMessageTimer.Stop();
-		MessagePanel.Visibility = Visibility.Collapsed;
-		MessageSummaryText.Text = string.Empty;
-		MessageDetailsButton.Visibility = Visibility.Collapsed;
-		MessageActionButton.Visibility = Visibility.Collapsed;
-		_updateActionPending = false;
-		_availableUpdate = null;
-		_messageDetailsTitle = null;
-		_messageDetailsDescription = null;
-		_messageDetailsCause = null;
-		_messageDetailsAction = null;
-		_messageDetailsDiagnostic = null;
-	}
-
-	private void DismissMessage_Click(object sender, RoutedEventArgs e)
-	{
-		HideMessage();
-	}
-
-	private void SuccessMessageTimer_Tick(object? sender, object e)
-	{
-		HideMessage();
-		if (GameList.SelectedItem is GameItem game && game.HasPendingVerification && _context != null)
-			ShowPendingVerification(game);
-	}
-
-	private void ShowPendingVerification(GameItem game)
-	{
-		ShowMessage(
-			AppLanguage.C("最近替换待验证"),
-			AppLanguage.C("请确认游戏能够正常读取替换后的存档，再标记验证通过。"),
-			InfoBarSeverity.Warning);
-		MessageActionButton.Content = AppLanguage.T("Verified");
-		MessageActionButton.Visibility = Visibility.Visible;
+		ShowWarning(AppLanguage.C("无法保存验证状态"), new(message,
+			L("游戏存档未改动。", "Game saves are unchanged."), action), NoticeTask.Verify);
 	}
 
 	private async void MessageAction_Click(object sender, RoutedEventArgs e)
 	{
-		if (_busy || _context == null || GameList.SelectedItem is not GameItem game) return;
-		VerifiedGameNames? names = null;
-		if (!game.IsConfigured)
+		if (_busy || _pendingPlan != null || _context is not { } context || GameList.SelectedItem is not GameItem game ||
+			sender is not Button button || !ReferenceEquals(button.DataContext, game) || !game.HasPendingVerification ||
+			_selectedUser?.Location.Dir != context.UserContainer.Dir || !GameCatalog.PackageEquals(context.Game.Package, game.Package)) return;
+		if (!await ConfirmAsync(game.Name, game.VerificationTip, L("已正常读档", "Loaded in game")) ||
+			_busy || _pendingPlan != null || !ReferenceEquals(_context, context) || !ReferenceEquals(GameList.SelectedItem, game)) return;
+		var history = game.LastReplacement;
+		if (history == null)
 		{
-			names = await RequestVerifiedGameNamesAsync(game);
-			if (names == null) return;
-		}
-		var fingerprint = SaveStructureAnalyzer.Inspect(_context).Fingerprint;
-		var verifiedAt = DateTimeOffset.UtcNow;
-		if (!_operationHistory.TryMarkReplacementVerified(game.Package, fingerprint, verifiedAt))
-		{
-			ShowMessage(AppLanguage.C("无法保存验证状态"), AppLanguage.C("替换记录不存在或本机验证状态无法写入。"), InfoBarSeverity.Warning);
+			ShowVerificationFailure(VerificationResult.MissingHistory);
 			return;
 		}
+		VerifiedGameNames? names = null;
+		SetBusy(true);
+		try
+		{
+			var config = context.Game;
+			if (config is UnregisteredGameInfo && GameSaveHandlerRegistry.IsRegistered(history.Handler))
+				config = config with { Handler = history.Handler!, HandlerArgs = history.HandlerArgs };
+			var source = _sources.Resolve(config);
+			GameSaveContext ReadCurrent() => source.CreateContext(config, context.UserContainer);
+			var review = await Task.Run(() =>
+			{
+				var current = ReadCurrent();
+				var result = VerificationResult.MissingBaseline;
+				string fingerprint = "";
+				var root = IoExtensions.BackupOutput;
+				foreach (var candidate in BackupRoots())
+				{
+					root = candidate;
+					result = ReplacementVerification.Check(current, history, root, out fingerprint);
+					if (result != VerificationResult.MissingBaseline) break;
+				}
+				return (result, fingerprint, root);
+			});
+			if (review.result is not (VerificationResult.Ready or VerificationResult.NeedsConfirmation))
+			{
+				ShowVerificationFailure(review.result);
+				return;
+			}
+			if (review.result == VerificationResult.NeedsConfirmation &&
+				!await ConfirmAsync(AppLanguage.C("存档新增了文件"),
+					AppLanguage.C("原有文件仍在，新增文件的映射兼容。请确认已在游戏中成功读取替换后的存档，再更新验证记录。"),
+					AppLanguage.T("Verified"))) return;
+			if (!game.IsConfigured)
+			{
+				names = await RequestVerifiedGameNamesAsync(game);
+				if (names == null) return;
+			}
+			if (!ReferenceEquals(_context, context) || !ReferenceEquals(GameList.SelectedItem, game)) return;
+			var fresh = await Task.Run(ReadCurrent);
+			var saved = await Task.Run(() => _operationHistory.VerifyReplacement(
+				fresh, history, review.fingerprint, review.root));
+			if (saved != VerificationResult.Saved)
+			{
+				ShowVerificationFailure(saved);
+				return;
+			}
+			ResolveNotice(NoticeTask.Verify);
+			ClearPendingPlan();
+			_context = fresh;
+			game.SetCurrentStructureFingerprint(review.fingerprint);
+			game.SetLastReplacement(_operationHistory.FindReplacement(game.Package, fresh.UserContainer.UserTag));
+			UpdateSaveInfo(fresh);
+			await LoadExportPreviewAsync(fresh);
+			if (GameVerificationPolicy.IsConfigurationVerified(game.Game))
+			{
+				UpdateSelectedGameStatus(game);
+				ShowSuccess(L("读档已确认", "Load confirmed"), game.Name, task: NoticeTask.Verify);
+				return;
+			}
+		}
+		catch (Exception ex)
+		{
+			ShowError(AppLanguage.C("无法保存验证状态"), ex, NoticeTask.Verify);
+			return;
+		}
+		finally
+		{
+			SetBusy(false);
+		}
 
-		game.MarkReplacementVerified(fingerprint, verifiedAt);
 		SetBusy(true, AppLanguage.C("正在保存本机游戏配置..."));
 		try
 		{
@@ -1368,23 +1335,20 @@ public sealed partial class MainWindow : Window
 			SetStatus(AppLanguage.IsChinese
 				? (update.Persisted ? $"已验证并保存 {game.Name} 的本机配置" : $"已验证 {game.Name}")
 				: (update.Persisted ? $"Verified and saved local configuration for {game.Name}" : $"Verified {game.Name}"));
-			ShowMessage(
+			ShowSuccess(
 				update.Persisted ? AppLanguage.C("已验证并保存配置") : AppLanguage.C("验证状态已保存"),
 				update.Persisted
 					? AppLanguage.IsChinese
 						? $"本机游戏配置已{(update.Added ? "新增" : "更新")}，后续版本会自动读取。"
 						: $"The local game configuration was {(update.Added ? "added" : "updated")} and will be read automatically by later versions."
 					: AppLanguage.C("该游戏已有内置配置，无需重复保存。"),
-				InfoBarSeverity.Success);
+				task: NoticeTask.Verify);
 		}
 		catch (Exception ex)
 		{
 			UpdateSelectedGameStatus(game);
-			ShowMessage(
-				AppLanguage.C("验证已保存，但本机配置保存失败"),
-				AppLanguage.C("内置配置保持原样；请检查本机应用数据目录的写入权限。"),
-				InfoBarSeverity.Warning,
-				ex.Message);
+			ShowWarning(AppLanguage.C("验证已保存，但本机配置保存失败"),
+				PlayerNotice.Failure(NoticeTask.Configuration, ex, AppLanguage.IsChinese), NoticeTask.Configuration);
 		}
 		finally
 		{
@@ -1422,7 +1386,7 @@ public sealed partial class MainWindow : Window
 		if (ReferenceEquals(GameList.SelectedItem, game))
 		{
 			SelectedGameName.Text = game.Name;
-			SelectedGamePackage.Text = game.Package;
+			ToolTipService.SetToolTip(SelectedGameName, game.Package);
 		}
 		_registeredGames = GameCatalog.ReadEffectiveGameList();
 		return update;
@@ -1490,38 +1454,6 @@ public sealed partial class MainWindow : Window
 			: null;
 	}
 
-	private async void MessageDetails_Click(object sender, RoutedEventArgs e)
-	{
-		if (string.IsNullOrWhiteSpace(_messageDetailsDescription)) return;
-
-		var content = new StackPanel { Spacing = 12, MaxWidth = 620 };
-		content.Children.Add(new TextBlock { Text = AppLanguage.T("Problem description"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-		content.Children.Add(new TextBlock
-		{
-			Text = _messageDetailsDescription ?? string.Empty,
-			TextWrapping = TextWrapping.Wrap,
-			IsTextSelectionEnabled = true
-		});
-		AddDetailsSection(content, AppLanguage.T("Suggested action"), _messageDetailsAction);
-
-		var scrollViewer = new ScrollViewer
-		{
-			Content = content,
-			MaxHeight = 420,
-			HorizontalScrollMode = ScrollMode.Disabled,
-			VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-		};
-		var dialog = new ContentDialog
-		{
-			XamlRoot = RootGrid.XamlRoot,
-			Title = _messageDetailsTitle ?? AppLanguage.T("Technical details"),
-			Content = scrollViewer,
-			CloseButtonText = AppLanguage.T("Close"),
-			DefaultButton = ContentDialogButton.Close
-		};
-		await dialog.ShowAsync();
-	}
-
 	private static void AddDetailsSection(StackPanel content, string heading, string? text)
 	{
 		if (string.IsNullOrWhiteSpace(text)) return;
@@ -1550,58 +1482,6 @@ public sealed partial class MainWindow : Window
 			? Visibility.Collapsed
 			: Visibility.Visible;
 	}
-
-	private static ErrorPresentation DescribeError(Exception exception)
-	{
-		if (exception.Message.Equals("No user container found, directory is not on wgs format", StringComparison.OrdinalIgnoreCase))
-			return new(AppLanguage.C("尚未找到可用存档"), AppLanguage.C("当前游戏目录中没有可读取的 WGS 存档。"), AppLanguage.C("游戏尚未创建存档，或当前选择的目录不是有效的 WGS 账户目录。"), AppLanguage.C("启动游戏并完成一次存档，然后重新扫描。"), null);
-
-		if (exception.Message.StartsWith("Duplicate export path:", StringComparison.OrdinalIgnoreCase) ||
-			exception.Message.StartsWith("Duplicate mapped output path:", StringComparison.OrdinalIgnoreCase))
-		{
-			return new(AppLanguage.C("存档路径存在冲突"), AppLanguage.C("多个存档文件被映射到了同一个输出路径，操作已停止。"), AppLanguage.C("当前游戏配置或自动识别结果无法唯一确定文件位置。"), AppLanguage.C("请重新扫描；如果问题持续出现，需要校正该游戏的存档配置。"), ExtractDiagnosticValue(exception.Message));
-		}
-
-		if (exception.Message.StartsWith("Batch source file must be a ZIP archive:", StringComparison.OrdinalIgnoreCase))
-			return new(AppLanguage.C("所选文件格式不支持"), AppLanguage.C("当前批量来源不是有效的 ZIP 压缩包。"), AppLanguage.C("批量导入仅能读取 ZIP 或保留目录结构的文件夹。"), AppLanguage.C("请选择 ZIP 文件，或直接选择对应的存档文件夹。"), ExtractDiagnosticValue(exception.Message));
-
-		if (exception.Message.StartsWith("Single source file does not match", StringComparison.OrdinalIgnoreCase))
-			return new(AppLanguage.C("所选文件无法匹配当前存档"), AppLanguage.C("软件没有在当前游戏的 WGS 存档中找到与该文件对应的位置。"), AppLanguage.C("该文件可能不是存档文件、属于其他游戏，或文件名与目标存档结构不一致。"), AppLanguage.C("请选择该游戏实际导出的存档文件；包含多个文件时，建议选择完整文件夹或 ZIP。"), AppLanguage.F("Source file: {0}", ExtractDiagnosticValue(exception.Message)));
-
-		if (exception.Message.StartsWith("Single source file name is ambiguous", StringComparison.OrdinalIgnoreCase))
-			return new(AppLanguage.C("无法确定文件的替换位置"), AppLanguage.C("当前存档中存在多个可匹配的同名文件，软件无法安全选择目标。"), AppLanguage.C("单个文件缺少原始目录信息，匹配结果不唯一。"), AppLanguage.C("请使用保留原始目录结构的文件夹或 ZIP。"), AppLanguage.F("Source file: {0}", ExtractDiagnosticValue(exception.Message)));
-
-		if (exception.Message.StartsWith("No unique source-assisted WGS mapping", StringComparison.OrdinalIgnoreCase))
-			return new(AppLanguage.C("无法识别来源存档结构"), AppLanguage.C("来源文件无法与当前 XGP 存档建立唯一对应关系。"), AppLanguage.C("来源可能不属于当前游戏，或缺少用于识别的原始文件名和目录结构。"), AppLanguage.C("确认来源属于同一游戏，并选择完整存档文件夹或 ZIP。"), ExtractDiagnosticValue(exception.Message));
-
-		if (exception.Message.StartsWith("The selected source matches multiple WGS mappings", StringComparison.OrdinalIgnoreCase))
-			return new(AppLanguage.C("来源存档存在多个匹配结果"), AppLanguage.C("软件无法唯一确定来源文件应写入的 WGS 位置，因此没有执行写入。"), AppLanguage.C("当前来源结构可以对应多个候选位置。"), AppLanguage.C("请保留来源的完整目录结构后重新选择，或使用该游戏已验证的配置。"), ExtractDiagnosticValue(exception.Message));
-
-		var description = NormalizeMessage(exception.Message);
-		return new(
-			AppLanguage.C("操作未完成"),
-			AppLanguage.IsChinese
-				? (string.IsNullOrWhiteSpace(description) ? AppLanguage.C("软件遇到未识别的问题，操作已停止。") : description)
-				: (string.IsNullOrWhiteSpace(description) ? "The software encountered an unclassified problem and stopped." : description),
-			AppLanguage.C("当前错误尚未归类，无法自动给出确定原因。"),
-			AppLanguage.C("确认所选游戏、账户和来源文件后重试；问题持续出现时请保留诊断信息。"),
-			exception.GetType().Name);
-	}
-
-	private static string ExtractDiagnosticValue(string message)
-	{
-		var separator = message.IndexOf(':');
-		return separator >= 0 && separator + 1 < message.Length
-			? message[(separator + 1)..].Trim()
-			: message.Trim();
-	}
-
-	private sealed record ErrorPresentation(
-		string Summary,
-		string Description,
-		string Cause,
-		string Action,
-		string? Diagnostic);
 
 	private async Task<bool> ConfirmAsync(string title, string message, string primaryButton)
 	{
@@ -1638,30 +1518,30 @@ public sealed partial class MainWindow : Window
 	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 	private interface IFileDialog
 	{
-		int Show(IntPtr parent);
-		int SetFileTypes(uint count, IntPtr filters);
-		int SetFileTypeIndex(uint index);
-		int GetFileTypeIndex(out uint index);
-		int Advise(IntPtr events, out uint cookie);
-		int Unadvise(uint cookie);
-		int SetOptions(FileDialogOptions options);
-		int GetOptions(out FileDialogOptions options);
-		int SetDefaultFolder(IShellItem folder);
-		int SetFolder(IShellItem folder);
-		int GetFolder(out IShellItem folder);
-		int GetCurrentSelection(out IShellItem item);
-		int SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
-		int GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
-		int SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
-		int SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
-		int SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
-		int GetResult(out IShellItem item);
-		int AddPlace(IShellItem place, int placement);
-		int SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string extension);
-		int Close(int result);
-		int SetClientGuid(ref Guid guid);
-		int ClearClientData();
-		int SetFilter(IntPtr filter);
+		[PreserveSig] int Show(IntPtr parent);
+		void SetFileTypes(uint count, IntPtr filters);
+		void SetFileTypeIndex(uint index);
+		void GetFileTypeIndex(out uint index);
+		void Advise(IntPtr events, out uint cookie);
+		void Unadvise(uint cookie);
+		void SetOptions(FileDialogOptions options);
+		void GetOptions(out FileDialogOptions options);
+		void SetDefaultFolder(IShellItem folder);
+		void SetFolder(IShellItem folder);
+		void GetFolder(out IShellItem folder);
+		void GetCurrentSelection(out IShellItem item);
+		void SetFileName([MarshalAs(UnmanagedType.LPWStr)] string name);
+		void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string name);
+		void SetTitle([MarshalAs(UnmanagedType.LPWStr)] string title);
+		void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+		void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)] string text);
+		void GetResult(out IShellItem item);
+		void AddPlace(IShellItem place, int placement);
+		void SetDefaultExtension([MarshalAs(UnmanagedType.LPWStr)] string extension);
+		void Close(int result);
+		void SetClientGuid(ref Guid guid);
+		void ClearClientData();
+		void SetFilter(IntPtr filter);
 	}
 
 	[ComImport]
@@ -1669,11 +1549,11 @@ public sealed partial class MainWindow : Window
 	[InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 	private interface IShellItem
 	{
-		int BindToHandler(IntPtr bindCtx, ref Guid handler, ref Guid riid, out IntPtr result);
-		int GetParent(out IShellItem parent);
-		int GetDisplayName(ShellItemDisplayName nameType, out IntPtr name);
-		int GetAttributes(uint attributes, out uint result);
-		int Compare(IShellItem item, uint hint, out int order);
+		void BindToHandler(IntPtr bindCtx, ref Guid handler, ref Guid riid, out IntPtr result);
+		void GetParent(out IShellItem parent);
+		void GetDisplayName(ShellItemDisplayName nameType, out IntPtr name);
+		void GetAttributes(uint attributes, out uint result);
+		void Compare(IShellItem item, uint hint, out int order);
 	}
 
 	[ComImport]
@@ -1714,15 +1594,29 @@ public sealed partial class MainWindow : Window
 			string? overrideWgsPath,
 			bool isInstalled,
 			LocalSaveState saveState,
-			ReplacementHistory? lastReplacement)
+			ReplacementHistory? lastReplacement, string? logo = null)
 		{
 			Game = game;
 			OverrideWgsPath = overrideWgsPath;
 			IsInstalled = isInstalled;
 			SaveState = saveState;
 			LastReplacement = lastReplacement;
+			if (logo != null)
+			{
+				try
+				{
+					using var stream = File.OpenRead(logo);
+					if (stream.Length > 4 * 1024 * 1024) return;
+					var bitmap = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 80 };
+					bitmap.SetSource(stream.AsRandomAccessStream());
+					Logo = bitmap;
+				}
+				catch (Exception) { /* A missing package logo must not block the save list. */ }
+			}
 		}
 
+		public Microsoft.UI.Xaml.Media.Imaging.BitmapImage? Logo { get; }
+		public Visibility FallbackVisibility => Logo == null ? Visibility.Visible : Visibility.Collapsed;
 		public event PropertyChangedEventHandler? PropertyChanged;
 
 		public GameInfo Game { get; private set; }
@@ -1736,11 +1630,44 @@ public sealed partial class MainWindow : Window
 		public bool IsLocallyVerified => GameVerificationPolicy.IsReplacementVerified(
 			LastReplacement,
 			CurrentStructureFingerprint);
-		public bool HasPendingVerification => GameVerificationPolicy.HasPendingVerification(
-			Game,
-			LastReplacement,
-			CurrentStructureFingerprint);
+		public bool HasPendingVerification => LastReplacement?.Account != null
+			? LastReplacement.VerifiedAtUtc == null && Game.SupportStatus != GameSupportStatuses.Unsupported
+			: GameVerificationPolicy.HasPendingVerification(Game, LastReplacement, CurrentStructureFingerprint);
+		private Visibility _libraryCheck = Visibility.Collapsed;
+		public Visibility LibraryCheck
+		{
+			get => _libraryCheck;
+			set
+			{
+				if (_libraryCheck == value) return;
+				_libraryCheck = value;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LibraryCheck)));
+			}
+		}
+		private Visibility _verificationVisibility = Visibility.Collapsed;
+		public Visibility VerificationVisibility
+		{
+			get => _verificationVisibility;
+			set
+			{
+				if (_verificationVisibility == value) return;
+				_verificationVisibility = value;
+				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(VerificationVisibility)));
+			}
+		}
+		public string VerificationText => L("待验证", "Verify");
+		public string VerificationTip => AppLanguage.C("请确认游戏能够正常读取替换后的存档，再标记验证通过。");
+		private bool? _canReplace;
+		private bool? _canExport;
+
+		public void SetCapabilities(bool replace, bool export)
+		{
+			_canReplace = replace;
+			_canExport = export;
+			NotifyStatusChanged();
+		}
 		public string Name => Game.Name;
+		public override string ToString() => Name;
 		public string Package => Game.Package ?? string.Empty;
 		public string SummaryStatusLabel
 		{
@@ -1750,14 +1677,12 @@ public sealed partial class MainWindow : Window
 				if (!HasLocalSave) return AppLanguage.C("未发现存档");
 				if (string.Equals(Game.SupportStatus, GameSupportStatuses.Unsupported, StringComparison.OrdinalIgnoreCase))
 					return AppLanguage.C("不支持");
-				if (HasPendingVerification) return AppLanguage.C("待游戏验证");
-				if (IsLocallyVerified) return string.Empty;
-				if (!IsConfigured) return AppLanguage.C("未配置");
-				if (string.Equals(Game.SupportStatus, GameSupportStatuses.Candidate, StringComparison.OrdinalIgnoreCase))
-					return AppLanguage.C("候选配置");
-				if (string.Equals(Game.SupportStatus, GameSupportStatuses.Untested, StringComparison.OrdinalIgnoreCase))
-					return AppLanguage.C("配置未验证");
-				return string.Empty;
+				if (HasPendingVerification) return L("待读档确认", "Check in game");
+				if (_canReplace == false && _canExport == false) return L("不可用", "Unavailable");
+				if (_canReplace == false || Game.Source == "pgs") return L("仅导出", "Export only");
+				if (OverrideWgsPath != null) return L("自选目录", "Custom folder");
+				var other = Game.Names?.GetValueOrDefault(L("en-US", "zh-CN"));
+				return !string.IsNullOrWhiteSpace(other) && other != Name ? other : L("本地存档", "Local save");
 			}
 		}
 		public string SaveStateLabel
@@ -1795,7 +1720,7 @@ public sealed partial class MainWindow : Window
 			}
 		}
 
-		public void SetLastReplacement(ReplacementHistory history)
+		public void SetLastReplacement(ReplacementHistory? history)
 		{
 			LastReplacement = history;
 			NotifyStatusChanged();
@@ -1804,18 +1729,6 @@ public sealed partial class MainWindow : Window
 		public void SetCurrentStructureFingerprint(string fingerprint)
 		{
 			CurrentStructureFingerprint = fingerprint;
-			NotifyStatusChanged();
-		}
-
-		public void MarkReplacementVerified(string fingerprint, DateTimeOffset verifiedAtUtc)
-		{
-			if (LastReplacement == null) return;
-			CurrentStructureFingerprint = fingerprint;
-			LastReplacement = LastReplacement with
-			{
-				StructureFingerprint = fingerprint,
-				VerifiedAtUtc = verifiedAtUtc.ToUniversalTime()
-			};
 			NotifyStatusChanged();
 		}
 
@@ -1844,6 +1757,8 @@ public sealed partial class MainWindow : Window
 
 		private void NotifyStatusChanged()
 		{
+			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(VerificationText)));
+			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(VerificationTip)));
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SummaryStatusLabel)));
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SaveStateLabel)));
 			PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ConfigStatusLabel)));
@@ -1853,18 +1768,16 @@ public sealed partial class MainWindow : Window
 
 	private bool IsInsideActiveReplacePane(DragEventArgs e)
 	{
-		if (!ReferenceEquals(WorkspaceTabs.SelectedItem, ReplaceTab) ||
-			RightPane.ActualWidth <= 0)
-			return false;
-		var position = e.GetPosition(RightPane);
-		return position.X >= 0 && position.X <= RightPane.ActualWidth;
+		return ReferenceEquals(WorkspaceTabs.SelectedItem, ReplaceTab) &&
+			Workspace.Visibility == Visibility.Visible && RightPane.ActualWidth > 0;
 	}
 
-	private sealed record UserItem(UserContainerFolder Location, string Label);
+	private sealed record UserItem(UserContainerFolder Location, string Label) { public override string ToString() => Label; }
 	private sealed record VerifiedGameNames(string Chinese, string English);
 
 	private sealed record ExportPreviewItem(string OutputName)
 	{
+		public override string ToString() => OutputName;
 		public string TypeLabel
 		{
 			get
@@ -1877,32 +1790,4 @@ public sealed partial class MainWindow : Window
 		}
 	}
 
-	private sealed record PreviewItem(string LogicalPath, ImportPreviewStatus Status)
-	{
-		public PreviewItem(ImportPreviewEntry entry) : this(entry.LogicalPath, entry.Status) { }
-
-		public string StatusLabel => Status switch
-		{
-			ImportPreviewStatus.Replace => AppLanguage.C("替换"),
-			ImportPreviewStatus.Keep => AppLanguage.C("保留"),
-			ImportPreviewStatus.Ignore => AppLanguage.C("忽略"),
-			_ => Status.ToString()
-		};
-
-		public string StatusGlyph => Status switch
-		{
-			ImportPreviewStatus.Replace => "\uE73E",
-			ImportPreviewStatus.Keep => "\uE7C3",
-			ImportPreviewStatus.Ignore => "\uE711",
-			_ => "\uE946"
-		};
-
-		public SolidColorBrush StatusBrush => Status switch
-		{
-			ImportPreviewStatus.Replace => new SolidColorBrush(ColorHelper.FromArgb(255, 23, 106, 85)),
-			ImportPreviewStatus.Keep => new SolidColorBrush(ColorHelper.FromArgb(255, 83, 98, 115)),
-			ImportPreviewStatus.Ignore => new SolidColorBrush(ColorHelper.FromArgb(255, 138, 91, 23)),
-			_ => new SolidColorBrush(Colors.Gray)
-		};
-	}
 }

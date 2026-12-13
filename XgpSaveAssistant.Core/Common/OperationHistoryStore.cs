@@ -1,5 +1,7 @@
 using System.Text.Json;
+using XgpSaveAssistant.Core.Operations;
 using XgpSaveAssistant.Core.Records;
+using XgpSaveAssistant.Core.SaveHandlers;
 
 namespace XgpSaveAssistant.Core.Common;
 
@@ -9,7 +11,9 @@ public sealed record ReplacementHistory(
 	string? StructureFingerprint = null,
 	DateTimeOffset? VerifiedAtUtc = null,
 	string? Handler = null,
-	HandlerArgs? HandlerArgs = null)
+	HandlerArgs? HandlerArgs = null,
+	WgsEntryKey[]? Targets = null,
+	string? Account = null)
 {
 	public bool IsVerifiedFor(string? structureFingerprint) =>
 		VerifiedAtUtc.HasValue &&
@@ -34,12 +38,20 @@ public sealed class OperationHistoryStore
 		"XgpSaveAssistant",
 		"operation-history.json");
 
-	public ReplacementHistory? FindReplacement(string package)
+	private static string AccountKey(string package, string? account) =>
+		NormalizePackage(package) + (string.IsNullOrWhiteSpace(account) ? "" : "|" + account);
+
+	public ReplacementHistory? FindReplacement(string package, string? account = null)
 	{
 		lock (_gate)
-			return _replacements.TryGetValue(NormalizePackage(package), out var history)
-				? history
-				: null;
+		{
+			if (account == null)
+				return _replacements.Where(p => p.Key.Split('|')[0].Equals(NormalizePackage(package),
+					StringComparison.OrdinalIgnoreCase)).OrderByDescending(p => p.Value.CompletedAtUtc)
+					.Select(p => p.Value).FirstOrDefault();
+			return _replacements.GetValueOrDefault(AccountKey(package, account)) ??
+				_replacements.GetValueOrDefault(NormalizePackage(package));
+		}
 	}
 
 	public bool TryRecordReplacement(
@@ -48,17 +60,22 @@ public sealed class OperationHistoryStore
 		int affectedFiles,
 		string? structureFingerprint = null,
 		string? handler = null,
-		HandlerArgs? handlerArgs = null)
+		HandlerArgs? handlerArgs = null,
+		GameSaveContext? context = null)
 	{
 		lock (_gate)
 		{
-			_replacements[NormalizePackage(package)] = new ReplacementHistory(
+			var account = context?.UserContainer.UserTag;
+			var existing = Load(_path);
+			if (existing.Count == 0 && File.Exists(_path) && _replacements.Count > 0) return false;
+			return TrySave(AccountKey(package, account), new ReplacementHistory(
 				completedAtUtc.ToUniversalTime(),
 				affectedFiles,
 				structureFingerprint,
 				Handler: handler,
-				HandlerArgs: handlerArgs);
-			return TrySave();
+				HandlerArgs: handlerArgs,
+				Targets: context?.Source == "wgs" ? SaveStructureAnalyzer.Targets(context) : null,
+				Account: account), existing);
 		}
 	}
 
@@ -76,16 +93,43 @@ public sealed class OperationHistoryStore
 				history.StructureFingerprint,
 				structureFingerprint,
 				StringComparison.OrdinalIgnoreCase)) return false;
-			_replacements[key] = history with
+			return TrySave(key, history with
 			{
 				StructureFingerprint = structureFingerprint,
 				VerifiedAtUtc = verifiedAtUtc.ToUniversalTime()
-			};
-			return TrySave();
+			});
 		}
 	}
 
-	private bool TrySave()
+	public VerificationResult VerifyReplacement(GameSaveContext context, ReplacementHistory? expected,
+		string? confirmedFingerprint, string backupRoot)
+	{
+		lock (_gate)
+		{
+			var key = AccountKey(context.Game.Package, expected?.Account);
+			var latest = Load(_path);
+			if (expected == null || !latest.TryGetValue(key, out var history))
+				return VerificationResult.MissingHistory;
+			if (history.CompletedAtUtc != expected.CompletedAtUtc ||
+				history.VerifiedAtUtc != expected.VerifiedAtUtc ||
+				history.StructureFingerprint != expected.StructureFingerprint)
+				return VerificationResult.Stale;
+			var check = ReplacementVerification.Check(context, history, backupRoot, out var fingerprint);
+			if (check is not (VerificationResult.Ready or VerificationResult.NeedsConfirmation)) return check;
+			if (confirmedFingerprint == null) return check;
+			if (confirmedFingerprint != fingerprint) return VerificationResult.Stale;
+			var saved = TrySave(key, history with
+			{
+				StructureFingerprint = fingerprint,
+				VerifiedAtUtc = DateTimeOffset.UtcNow,
+				Targets = SaveStructureAnalyzer.Targets(context)
+			}, latest);
+			return saved ? VerificationResult.Saved : VerificationResult.WriteFailed;
+		}
+	}
+
+	private bool TrySave(string key, ReplacementHistory updated,
+		Dictionary<string, ReplacementHistory>? latest = null)
 	{
 		string? temporaryPath = null;
 		try
@@ -94,10 +138,16 @@ public sealed class OperationHistoryStore
 				?? throw new InvalidOperationException("Operation history path has no parent directory.");
 			Directory.CreateDirectory(directory);
 			temporaryPath = $"{_path}.{Guid.NewGuid():N}.tmp";
+			var next = new Dictionary<string, ReplacementHistory>(latest ?? _replacements, _replacements.Comparer)
+			{
+				[key] = updated
+			};
 			File.WriteAllText(temporaryPath, JsonSerializer.Serialize(
-				_replacements,
+				next,
 				new JsonSerializerOptions { WriteIndented = true }));
 			File.Move(temporaryPath, _path, true);
+			_replacements.Clear();
+			foreach (var pair in next) _replacements.Add(pair.Key, pair.Value);
 			return true;
 		}
 		catch

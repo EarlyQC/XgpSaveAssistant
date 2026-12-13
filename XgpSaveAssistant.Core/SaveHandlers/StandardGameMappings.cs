@@ -14,9 +14,10 @@ internal static class StandardGameMappings
 
 	public static IEnumerable<MappedSaveEntry> OneFilePerContainer(GameSaveContext context)
 	{
+		// Invalid layouts must also fail closed for structure inspection and verification.
+		if (context.Containers.Any(container => container.Files.Count != 1)) yield break;
 		foreach (var container in context.Containers)
 		{
-			if (container.Files.Count == 0) continue;
 			yield return MappedSaveEntry.Create(
 				container.Name + (context.Game.HandlerArgs?.Suffix ?? string.Empty),
 				container,
@@ -26,8 +27,8 @@ internal static class StandardGameMappings
 
 	public static IEnumerable<MappedSaveEntry> FirstContainer(GameSaveContext context)
 	{
-		var container = context.Containers.FirstOrDefault();
-		if (container == null) yield break;
+		if (context.Containers.Count != 1) yield break;
+		var container = context.Containers[0];
 		foreach (var entry in container.Files)
 			yield return MappedSaveEntry.Create(entry.Name + (context.Game.HandlerArgs?.Suffix ?? string.Empty), container, entry);
 	}

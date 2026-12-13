@@ -46,17 +46,19 @@ public sealed class WgsGameSaveSource : IGameSaveSource
 		if (potentialAccounts.Count == 0)
 			return new LocalSaveInspection(packageName, LocalSaveState.Missing);
 
-		try
+		foreach (var location in _repository.FindUserContainersAtPath(wgsPath))
 		{
-			foreach (var location in _repository.FindUserContainersAtPath(wgsPath))
+			try
 			{
 				var parsed = _repository.ReadUserContainers(location.Dir);
-				if (parsed.Containers.SelectMany(container => container.Files).Any())
+				if (GameList.PackageEquals(packageName, parsed.StorePkg) &&
+					parsed.Containers.SelectMany(container => container.Files).Any(f => File.Exists(f.Path)))
 					return new LocalSaveInspection(packageName, LocalSaveState.Available);
 			}
-		}
-		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or EndOfStreamException)
-		{
+			catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+			{
+				// A broken account must not mask a valid sibling.
+			}
 		}
 
 		return new LocalSaveInspection(packageName, LocalSaveState.Invalid);

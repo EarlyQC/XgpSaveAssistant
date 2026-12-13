@@ -8,6 +8,7 @@ namespace XgpSaveAssistant.App;
 internal sealed class InstalledPackageNameCatalog
 {
 	private readonly IReadOnlyDictionary<string, LocalizedPackageNames> _names;
+	private readonly Dictionary<string, string> _logos = new(StringComparer.OrdinalIgnoreCase);
 
 	private InstalledPackageNameCatalog(
 		IReadOnlyDictionary<string, LocalizedPackageNames> names,
@@ -23,6 +24,8 @@ internal sealed class InstalledPackageNameCatalog
 	{
 		var names = new Dictionary<string, LocalizedPackageNames>(StringComparer.OrdinalIgnoreCase);
 		var packages = new List<InstalledPackageDescriptor>();
+		var logos = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+		var gaming = ReadGamingPackageFullNames().ToHashSet(StringComparer.OrdinalIgnoreCase);
 		try
 		{
 			var manager = new PackageManager();
@@ -41,6 +44,8 @@ internal sealed class InstalledPackageNameCatalog
 						package.Id.FullName,
 						familyName,
 						localizedNames.Preferred(AppLanguage.Culture) ?? displayName));
+					if (gaming.Contains(package.Id.FullName) && package.Logo is { IsFile: true } logo)
+						logos[familyName] = logo.LocalPath;
 				}
 				catch
 				{
@@ -53,11 +58,13 @@ internal sealed class InstalledPackageNameCatalog
 			// Package metadata is optional; callers retain the package identifier as fallback.
 		}
 
-		var games = GamePresenceDiscovery.SelectActiveGamingPackages(
-			packages,
-			ReadGamingPackageFullNames());
-		return new InstalledPackageNameCatalog(names, games);
+		var games = GamePresenceDiscovery.SelectActiveGamingPackages(packages, gaming);
+		var catalog = new InstalledPackageNameCatalog(names, games);
+		foreach (var logo in logos) catalog._logos[logo.Key] = logo.Value;
+		return catalog;
 	}
+
+	public string? FindLogo(string package) => _logos.GetValueOrDefault(package.Split('!')[0]);
 
 	public string? Find(string packageIdentifier)
 	{

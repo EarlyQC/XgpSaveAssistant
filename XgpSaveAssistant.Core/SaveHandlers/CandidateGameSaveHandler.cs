@@ -1,5 +1,3 @@
-using System.IO.Compression;
-using System.Security.Cryptography;
 using XgpSaveAssistant.Core.Operations;
 using XgpSaveAssistant.Core.Records;
 
@@ -94,67 +92,93 @@ internal sealed class CandidateGameSaveHandler : IGameSaveHandler
 			CancellationToken cancellationToken)
 		{
 			arguments.Validate(GetParameters(context));
-			var sourcePath = arguments.GetRequiredString(SourceKey);
-			var sourceExtensions = ReadSourceExtensions(sourcePath, cancellationToken);
-			var outcomes = new List<CandidateOutcome>();
+			using var source = SaveImportSource.Open(arguments.GetRequiredString(SourceKey), cancellationToken);
+			var candidates = new List<CandidateOutcome>();
+			foreach (var mapping in BuildCandidates(ReadSourceExtensions(source.Names)))
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				var candidateContext = _context with
+				{
+					Game = _context.Game with { Handler = mapping.Handler, HandlerArgs = mapping.Arguments }
+				};
+				if (GameSaveHandlerRegistry.ResolveConcrete(mapping.Handler) is not StandardGameSaveHandler handler)
+					continue;
+				try
+				{
+					var entries = handler.MapEntries(candidateContext);
+					if (entries.Count > 0) candidates.Add(new CandidateOutcome(mapping, entries));
+				}
+				catch (InvalidDataException)
+				{
+					// A flat mapping may collide while container-qualified paths remain unique.
+				}
+			}
+
+			var best = SelectMapping(source, candidates, wrapped: false);
+			if (best == null && !source.IsSingleFile)
+				best = SelectMapping(source, candidates, wrapped: true);
+			if (best == null && arguments.GetBoolean("unmatched-review") && source.Names.Any())
+			{
+				var local = candidates.FirstOrDefault(x => x.Mapping.Handler == _initialAssessment.DetectedHandler &&
+					Equals(x.Mapping.Arguments, _initialAssessment.DetectedHandlerArgs));
+				if (local != null)
+					return await source.PrepareAsync(local.Entries, new Dictionary<string, string>(), workspace, cancellationToken);
+			}
+			if (best == null) throw new InvalidDataException(NoMapping);
+
+			ImportPlan plan;
 			try
 			{
-				foreach (var candidate in BuildCandidates(sourceExtensions))
-				{
-					cancellationToken.ThrowIfCancellationRequested();
-					var candidateContext = _context with
-					{
-						Game = _context.Game with
-						{
-							Handler = candidate.Handler,
-							HandlerArgs = candidate.Arguments
-						}
-					};
-					var operation = GameSaveHandlerRegistry.ResolveConcrete(candidate.Handler)
-						.GetOperations(candidateContext)
-						.FirstOrDefault(item => item.Definition.Id == "replace-entries");
-					if (operation == null) continue;
-
-					var candidateWorkspace = new TempWorkspace();
-					try
-					{
-						var plan = (ImportPlan)await operation.PrepareAsync(
-							candidateContext,
-							arguments,
-							candidateWorkspace,
-							cancellationToken);
-						ValidateStrongSignatures(candidateContext, plan);
-						outcomes.Add(new CandidateOutcome(candidate, plan, candidateWorkspace));
-					}
-					catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException)
-					{
-						candidateWorkspace.Dispose();
-					}
-				}
-
-				if (outcomes.Count == 0)
-					throw new InvalidDataException(
-						"No unique source-assisted WGS mapping matches the selected save source.");
-
-				var ranked = outcomes
-					.OrderByDescending(outcome => outcome.Plan.Mutations.Count)
-					.ThenBy(outcome => IgnoredCount(outcome.Plan))
-					.ToList();
-				var best = ranked[0];
-				var tied = ranked.Where(outcome =>
-					outcome.Plan.Mutations.Count == best.Plan.Mutations.Count &&
-					IgnoredCount(outcome.Plan) == IgnoredCount(best.Plan)).ToList();
-				if (tied.Select(CreateMutationSignature).Distinct(StringComparer.Ordinal).Count() > 1)
-					throw new InvalidDataException(
-						"The selected source matches multiple WGS mappings with equal confidence.");
-
-				best = tied.FirstOrDefault(IsInitialCandidate) ?? tied[0];
-				return CopyPlan(best, workspace);
+				plan = await source.PrepareAsync(best.Entries, best.Matches, workspace, cancellationToken);
 			}
-			finally
+			catch (InvalidDataException error)
 			{
-				foreach (var outcome in outcomes) outcome.Workspace.Dispose();
+				throw new InvalidDataException($"{NoMapping} {error.Message}", error);
 			}
+			return plan with
+			{
+				Warnings = plan.Warnings.Append(
+					"The mapping was selected by comparing the source with all safe WGS structure candidates.").ToList(),
+				DetectedHandler = best.Mapping.Handler,
+				DetectedHandlerArgs = best.Mapping.Arguments
+			};
+		}
+
+		private const string NoMapping = "No unique source-assisted WGS mapping matches the selected save source.";
+
+		private static CandidateOutcome? SelectMapping(SaveImportSource source,
+			IReadOnlyList<CandidateOutcome> candidates, bool wrapped)
+		{
+			var outcomes = new List<CandidateOutcome>();
+			foreach (var candidate in candidates)
+			{
+				candidate.Matches = source.Match(candidate.Entries, wrapped, out var multipleRoots);
+				candidate.MultipleRoots = multipleRoots;
+				if (candidate.Matches.Count > 0) outcomes.Add(candidate);
+			}
+			if (outcomes.Count == 0) return null;
+
+			// Stable order prefers the initial assessment when bindings are identical.
+			// A flat view can see multiple folders for the same bindings as a qualified mapping.
+			// It can veto a conflicting choice, but must never win on its own.
+			var best = outcomes.Where(item => !item.MultipleRoots)
+				.OrderByDescending(item => item.Matches.Count).FirstOrDefault()
+				?? throw new InvalidDataException(SaveImportSource.AmbiguousFolders);
+			var bindings = best.Bindings();
+			foreach (var other in outcomes)
+			{
+				if (ReferenceEquals(other, best)) continue;
+				var differentRoot = other.MultipleRoots ||
+					(wrapped && !other.Prefix.Equals(best.Prefix, StringComparison.OrdinalIgnoreCase));
+				if (!differentRoot && other.Matches.Count != best.Matches.Count) continue;
+				if (other.Matches.Count == bindings.Count && other.Bindings().All(pair =>
+					bindings.TryGetValue(pair.Key, out var name) && name == pair.Value)) continue;
+				if (differentRoot)
+					throw new InvalidDataException(SaveImportSource.AmbiguousFolders);
+				throw new InvalidDataException(
+					"The selected source matches multiple WGS mappings with equal confidence.");
+			}
+			return best;
 		}
 
 		private IReadOnlyList<CandidateMapping> BuildCandidates(IReadOnlyList<string> sourceExtensions)
@@ -181,152 +205,27 @@ internal sealed class CandidateGameSaveHandler : IGameSaveHandler
 			return candidates;
 		}
 
-		private bool IsInitialCandidate(CandidateOutcome outcome) =>
-			string.Equals(
-				outcome.Mapping.Handler,
-				_initialAssessment.DetectedHandler,
-				StringComparison.OrdinalIgnoreCase) &&
-			string.Equals(
-				outcome.Mapping.Arguments?.Suffix,
-				_initialAssessment.DetectedHandlerArgs?.Suffix,
-				StringComparison.OrdinalIgnoreCase);
-
-		private static ImportPlan CopyPlan(CandidateOutcome outcome, ITempWorkspace workspace)
-		{
-			var mutations = new List<PlannedWgsMutation>();
-			var index = 0;
-			foreach (var mutation in outcome.Plan.Mutations)
-			{
-				if (mutation is not PlannedReplacement replacement)
-					throw new InvalidDataException("Candidate import produced an unsupported mutation type.");
-				var preparedPath = workspace.GetPath($"source-aware/{index++:D6}.bin");
-				File.Copy(replacement.PreparedFile, preparedPath, overwrite: false);
-				mutations.Add(new PlannedReplacement(replacement.Target, preparedPath));
-			}
-
-			return new ImportPlan(
-				mutations,
-				outcome.Plan.Warnings.Append(
-					"The mapping was selected by comparing the source with all safe WGS structure candidates.")
-					.ToList(),
-				outcome.Plan.Preview,
-				outcome.Mapping.Handler,
-				outcome.Mapping.Arguments);
-		}
-
-		private static int IgnoredCount(ImportPlan plan) =>
-			plan.Preview?.Count(entry => entry.Status == ImportPreviewStatus.Ignore) ?? 0;
-
-		private static void ValidateStrongSignatures(GameSaveContext context, ImportPlan plan)
-		{
-			var targets = context.Containers
-				.SelectMany(container => container.Files.Select(file =>
-					(Key: $"{container.Name}\n{file.Name}", file.Path)))
-				.ToDictionary(item => item.Key, item => item.Path, StringComparer.OrdinalIgnoreCase);
-			foreach (var replacement in plan.Mutations.Cast<PlannedReplacement>())
-			{
-				var key = $"{replacement.Target.ContainerName}\n{replacement.Target.FileName}";
-				if (!targets.TryGetValue(key, out var targetPath))
-					throw new InvalidDataException("Candidate import references an unknown WGS target.");
-				var targetSignature = DetectStrongSignature(targetPath);
-				if (targetSignature == null) continue;
-				var sourceSignature = DetectStrongSignature(replacement.PreparedFile);
-				if (!string.Equals(targetSignature, sourceSignature, StringComparison.Ordinal))
-					throw new InvalidDataException(
-						$"Source content is incompatible with the '{targetSignature}' WGS target format.");
-			}
-		}
-
-		private static string? DetectStrongSignature(string path)
-		{
-			Span<byte> header = stackalloc byte[16];
-			using var stream = File.OpenRead(path);
-			var length = stream.Read(header);
-			var data = header[..length];
-			if (data.StartsWith(new byte[] { 0x47, 0x56, 0x41, 0x53 })) return "GVAS";
-			if (data.StartsWith(new byte[]
-				{
-					0x53, 0x51, 0x4C, 0x69, 0x74, 0x65, 0x20, 0x66,
-					0x6F, 0x72, 0x6D, 0x61, 0x74, 0x20, 0x33, 0x00
-				})) return "SQLite";
-			if (data.StartsWith(new byte[] { 0x50, 0x4B, 0x03, 0x04 })) return "ZIP";
-			if (data.StartsWith(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })) return "PNG";
-			return null;
-		}
-
-		private static string CreateMutationSignature(CandidateOutcome outcome)
-		{
-			var values = outcome.Plan.Mutations
-				.Cast<PlannedReplacement>()
-				.Select(replacement =>
-					$"{replacement.Target.ContainerName}/{replacement.Target.FileName}:" +
-					HashFile(replacement.PreparedFile))
-				.OrderBy(value => value, StringComparer.OrdinalIgnoreCase);
-			return string.Join("\n", values);
-		}
-
-		private static string HashFile(string path)
-		{
-			using var stream = File.OpenRead(path);
-			using var sha256 = SHA256.Create();
-			return Convert.ToHexString(sha256.ComputeHash(stream));
-		}
-
-		private static IReadOnlyList<string> ReadSourceExtensions(
-			string sourcePath,
-			CancellationToken cancellationToken)
-		{
-			IEnumerable<string> names;
-			if (Directory.Exists(sourcePath))
-			{
-				names = Directory.EnumerateFiles(sourcePath, "*", SearchOption.AllDirectories)
-					.Select(path => Path.GetRelativePath(sourcePath, path));
-			}
-			else if (Path.GetExtension(sourcePath).Equals(".zip", StringComparison.OrdinalIgnoreCase))
-			{
-				using var archive = ZipFile.OpenRead(sourcePath);
-				names = archive.Entries
-					.Where(entry => !string.IsNullOrEmpty(entry.Name))
-					.Select(entry => entry.FullName)
-					.ToList();
-			}
-			else
-			{
-				if (!File.Exists(sourcePath)) throw new FileNotFoundException("Save source was not found.", sourcePath);
-				names = new[] { Path.GetFileName(sourcePath) };
-			}
-
-			var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			foreach (var name in names)
-			{
-				cancellationToken.ThrowIfCancellationRequested();
-				var normalized = NormalizeSourcePath(name);
-				var extension = Path.GetExtension(normalized.Split('/').Last());
-				if (extension.Length is >= 2 and <= 12 && extension.Skip(1).All(char.IsLetterOrDigit))
-					extensions.Add(extension);
-			}
-			return extensions
+		private static IReadOnlyList<string> ReadSourceExtensions(IEnumerable<string> names) =>
+			names.Select(name => Path.GetExtension(name))
+				.Where(extension => extension.Length is >= 2 and <= 12 && extension.Skip(1).All(char.IsLetterOrDigit))
+				.Distinct(StringComparer.OrdinalIgnoreCase)
 				.OrderBy(extension => extension, StringComparer.OrdinalIgnoreCase)
 				.Take(MaxCandidateSuffixes)
 				.ToList();
-		}
-
-		private static string NormalizeSourcePath(string path)
-		{
-			if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path))
-				throw new InvalidDataException($"Invalid save source path: {path}");
-			var parts = path.Replace('\\', '/').Split('/');
-			if (parts.Length == 0 || parts.Any(part =>
-				string.IsNullOrWhiteSpace(part) || part is "." or ".."))
-				throw new InvalidDataException($"Invalid save source path: {path}");
-			return string.Join('/', parts);
-		}
 
 		private sealed record CandidateMapping(string Handler, HandlerArgs? Arguments);
 
-		private sealed record CandidateOutcome(
-			CandidateMapping Mapping,
-			ImportPlan Plan,
-			TempWorkspace Workspace);
+		private sealed record CandidateOutcome(CandidateMapping Mapping, IReadOnlyList<MappedSaveEntry> Entries)
+		{
+			public Dictionary<string, string> Matches { get; set; } = new();
+
+			public bool MultipleRoots { get; set; }
+
+			public string Prefix => Matches.First().Value[..^Matches.First().Key.Length];
+
+			public Dictionary<WgsEntryKey, string> Bindings() =>
+				Entries.Where(entry => Matches.ContainsKey(entry.OutputName))
+					.ToDictionary(entry => entry.Target, entry => Matches[entry.OutputName]);
+		}
 	}
 }

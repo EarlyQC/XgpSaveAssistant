@@ -217,7 +217,19 @@ public static class SaveStructureAnalyzer
 			reason,
 			reason);
 
-	private static string CreateFingerprint(GameSaveContext context, string handler, HandlerArgs? args)
+	internal static WgsEntryKey[] Targets(GameSaveContext context) =>
+		context.Containers.SelectMany(c => c.Files.Select(f => new WgsEntryKey(c.Name, f.Name))).ToArray();
+
+	internal static bool HasCompleteMapping(GameSaveContext context)
+	{
+		if (context.Game.Handler is not (GameSaveHandlerIds.EntryName or GameSaveHandlerIds.OneFilePerContainer
+			or GameSaveHandlerIds.FirstContainer or GameSaveHandlerIds.ContainerFolders)) return false;
+		var entries = MapStandardEntries(context, context.Game.Handler).ToList();
+		return entries.Count == context.Containers.Sum(c => c.Files.Count) && ValidateMappings(entries) == null;
+	}
+
+	internal static string CreateFingerprint(GameSaveContext context, string handler, HandlerArgs? args,
+		WgsEntryKey[]? targets = null)
 	{
 		var values = new List<string>
 		{
@@ -235,9 +247,8 @@ public static class SaveStructureAnalyzer
 		}
 		else
 		{
-			values.AddRange(context.Containers
-				.SelectMany(container => container.Files.Select(file =>
-					$"wgs:{container.Name}/{file.Name}"))
+			values.AddRange((targets ?? Targets(context))
+				.Select(target => $"wgs:{target.ContainerName}/{target.FileName}")
 				.OrderBy(value => value, StringComparer.OrdinalIgnoreCase));
 		}
 

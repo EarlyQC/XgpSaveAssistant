@@ -520,6 +520,81 @@ public sealed class OperationsTests
 		return new GameSaveContext(game, user, "Test.Package", Array.Empty<ContainerMetaFile>());
 	}
 
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void Verification_RequiresProofOfOriginalTargetsAndConfirmation(bool legacy)
+	{
+		using var fixture = new WgsFixture();
+		var original = fixture.Context;
+		var package = original.Game.Package;
+		var historyPath = Path.Combine(fixture.UserRoot, "history.json");
+		var store = new OperationHistoryStore(historyPath);
+		var initial = SaveStructureAnalyzer.Inspect(original).Fingerprint;
+		Assert.True(store.TryRecordReplacement(package, DateTimeOffset.UtcNow, 1, initial,
+			original.Game.Handler, null, legacy ? null : original));
+		store = new OperationHistoryStore(historyPath);
+		var history = store.FindReplacement(package)!;
+		var current = original with
+		{
+			Containers = original.Containers.Append(new ContainerMetaFile("extra", 2,
+				new() { new("new-file", fixture.FirstEntry.Path) })).ToList()
+		};
+		var fingerprint = SaveStructureAnalyzer.Inspect(current).Fingerprint;
+		VerificationResult Verify(GameSaveContext ctx, string? confirmed) =>
+			store.VerifyReplacement(ctx, history, confirmed, fixture.BackupRoot);
+
+		if (legacy)
+		{
+			Assert.Equal(VerificationResult.MissingBaseline, Verify(current, fingerprint));
+			IoExtensions.CopyDirectory(fixture.UserRoot, Path.Combine(
+				fixture.BackupRoot, "date", "game", original.UserContainer.UserTag, "operation"));
+		}
+		Assert.Equal(VerificationResult.NeedsConfirmation, Verify(current, null));
+		Assert.Equal(VerificationResult.Stale, Verify(current, initial));
+		var otherUser = current with { UserContainer = current.UserContainer with { UserTag = "OTHER" } };
+		Assert.Equal(legacy ? VerificationResult.MissingBaseline : VerificationResult.Incompatible,
+			Verify(otherUser, SaveStructureAnalyzer.Inspect(otherUser).Fingerprint));
+		Assert.Equal(VerificationResult.InvalidMapping, Verify(current with { StorePackage = "Other" }, fingerprint));
+		var missing = current with { Containers = current.Containers.Skip(1).ToList() };
+		Assert.Equal(VerificationResult.Incompatible, Verify(missing, SaveStructureAnalyzer.Inspect(missing).Fingerprint));
+		Assert.Equal(VerificationResult.Incompatible, Verify(current with
+		{
+			Game = current.Game with { HandlerArgs = new HandlerArgs(".sav", null) }
+		}, fingerprint));
+		var collision = current with { Containers = original.Containers.Append(
+			new ContainerMetaFile("extra", 2, new() { fixture.FirstEntry })).ToList() };
+		Assert.Equal(VerificationResult.Incompatible, Verify(collision, SaveStructureAnalyzer.Inspect(collision).Fingerprint));
+		Assert.Null(store.FindReplacement(package)!.VerifiedAtUtc);
+		Assert.Null(new OperationHistoryStore(historyPath).FindReplacement(package)!.VerifiedAtUtc);
+		Assert.Equal(VerificationResult.Saved, Verify(current, fingerprint));
+		var saved = new OperationHistoryStore(historyPath).FindReplacement(package)!;
+		Assert.True(saved.IsVerifiedFor(fingerprint));
+		Assert.Equal(3, saved.Targets!.Length);
+		Assert.Equal(1, saved.AffectedFiles);
+		Assert.Equal(VerificationResult.Stale, Verify(current, fingerprint));
+	}
+
+	[Fact]
+	public void Verification_FailedWriteDoesNotMarkInMemoryHistory()
+	{
+		using var fixture = new WgsFixture();
+		var path = Path.Combine(fixture.UserRoot, "history.json");
+		var store = new OperationHistoryStore(path);
+		var context = fixture.Context;
+		var fingerprint = SaveStructureAnalyzer.Inspect(context).Fingerprint;
+		Assert.True(store.TryRecordReplacement(context.Game.Package, DateTimeOffset.UtcNow, 1, fingerprint));
+		var history = store.FindReplacement(context.Game.Package)!;
+		if (OperatingSystem.IsWindows())
+		{
+			using var held = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+			Assert.Equal(VerificationResult.WriteFailed,
+				store.VerifyReplacement(context, history, fingerprint, fixture.BackupRoot));
+			Assert.Null(store.FindReplacement(context.Game.Package)!.VerifiedAtUtc);
+		}
+		Assert.Equal(VerificationResult.Saved, store.VerifyReplacement(context, history, fingerprint, fixture.BackupRoot));
+	}
+
 	private sealed class WgsFixture : IDisposable
 	{
 		private readonly string _root;

@@ -118,13 +118,15 @@ namespace XgpSaveAssistant.Core.Common
 
         public static IEnumerable<GameInfo> DiscoverUserGames(
             IEnumerable<GameInfo>? supportedGameList = null,
-            GameSaveSourceResolver? sources = null)
+            GameSaveSourceResolver? sources = null,
+            IEnumerable<LocalSaveInspection>? inspections = null)
         {
             var games = (supportedGameList ?? ReadEffectiveGameList()).ToList();
             sources ??= GameSaveSourceRegistry.Default;
             var yielded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var packageName in sources.Wgs.EnumeratePackageNames())
+            foreach (var packageName in inspections == null ? sources.Wgs.EnumeratePackageNames()
+                : inspections.Where(x => x.State == LocalSaveState.Available).Select(x => x.Package))
             {
                 //supported
                 var supported = games.FirstOrDefault(x =>

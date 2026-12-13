@@ -13,6 +13,7 @@
 	<ItemGroup>
 		<ProjectReference Include="..\XgpSaveAssistant.Core\XgpSaveAssistant.Core.csproj" />
 		<ProjectReference Include="..\XgpSaveAssistant.Cli\XgpSaveAssistant.Cli.csproj" />
+		<Compile Include="..\XgpSaveAssistant.App\PlayerNotice.cs" Link="PlayerNotice.cs" />
 
 		<Content Include="FilesToCheck\**\*">
 			<CopyToOutputDirectory>Always</CopyToOutputDirectory>

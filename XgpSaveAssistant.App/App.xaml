@@ -7,6 +7,56 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="WindowChromeBrush" Color="#171E21"/>
+                    <SolidColorBrush x:Key="TransferAccent" Color="#096F57"/>
+                    <SolidColorBrush x:Key="TransferMuted" Color="#EAF6F1"/>
+                    <SolidColorBrush x:Key="TransferWarning" Color="#855219"/>
+                    <SolidColorBrush x:Key="TransferHelper" Color="#558A7C"/>
+                    <SolidColorBrush x:Key="NoticeInfoFill" Color="#EAF3FC"/>
+                    <SolidColorBrush x:Key="NoticeInfoText" Color="#195C93"/>
+                    <SolidColorBrush x:Key="NoticeInfoEdge" Color="#779FC5"/>
+                    <SolidColorBrush x:Key="NoticeWarningFill" Color="#FFF2DE"/>
+                    <SolidColorBrush x:Key="NoticeWarningText" Color="#8B480B"/>
+                    <SolidColorBrush x:Key="NoticeWarningEdge" Color="#CD914F"/>
+                    <SolidColorBrush x:Key="NoticeErrorFill" Color="#FFEEEF"/>
+                    <SolidColorBrush x:Key="NoticeErrorText" Color="#A1212F"/>
+                    <SolidColorBrush x:Key="NoticeErrorEdge" Color="#D4777D"/>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="WindowChromeBrush" Color="#171E21"/>
+                    <SolidColorBrush x:Key="TransferAccent" Color="#8CE6C4"/>
+                    <SolidColorBrush x:Key="TransferMuted" Color="#223E36"/>
+                    <SolidColorBrush x:Key="TransferWarning" Color="#FFD597"/>
+                    <SolidColorBrush x:Key="TransferHelper" Color="#8CCBB6"/>
+                    <SolidColorBrush x:Key="NoticeInfoFill" Color="#1F364B"/>
+                    <SolidColorBrush x:Key="NoticeInfoText" Color="#B9DFFF"/>
+                    <SolidColorBrush x:Key="NoticeInfoEdge" Color="#759EC4"/>
+                    <SolidColorBrush x:Key="NoticeWarningFill" Color="#493118"/>
+                    <SolidColorBrush x:Key="NoticeWarningText" Color="#FFD597"/>
+                    <SolidColorBrush x:Key="NoticeWarningEdge" Color="#C8925A"/>
+                    <SolidColorBrush x:Key="NoticeErrorFill" Color="#4D272D"/>
+                    <SolidColorBrush x:Key="NoticeErrorText" Color="#FFC1C5"/>
+                    <SolidColorBrush x:Key="NoticeErrorEdge" Color="#C97C87"/>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="WindowChromeBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+                    <SolidColorBrush x:Key="TransferAccent" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                    <SolidColorBrush x:Key="TransferMuted" Color="{ThemeResource SystemColorWindowColor}"/>
+                    <SolidColorBrush x:Key="TransferWarning" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                    <SolidColorBrush x:Key="TransferHelper" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                    <SolidColorBrush x:Key="NoticeInfoFill" Color="{ThemeResource SystemColorWindowColor}"/>
+                    <SolidColorBrush x:Key="NoticeInfoText" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                    <SolidColorBrush x:Key="NoticeInfoEdge" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                    <SolidColorBrush x:Key="NoticeWarningFill" Color="{ThemeResource SystemColorWindowColor}"/>
+                    <SolidColorBrush x:Key="NoticeWarningText" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                    <SolidColorBrush x:Key="NoticeWarningEdge" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                    <SolidColorBrush x:Key="NoticeErrorFill" Color="{ThemeResource SystemColorWindowColor}"/>
+                    <SolidColorBrush x:Key="NoticeErrorText" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                    <SolidColorBrush x:Key="NoticeErrorEdge" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
 
             <SolidColorBrush x:Key="BrandBrush" Color="#147D64" />
             <SolidColorBrush x:Key="BrandSoftBrush" Color="#DDF3EC" />
@@ -28,6 +78,7 @@
             </Style>
 
             <Style x:Key="RoundAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+                <Setter Property="Background" Value="{ThemeResource TransferAccent}"/>
                 <Setter Property="CornerRadius" Value="7" />
                 <Setter Property="MinHeight" Value="36" />
                 <Setter Property="Padding" Value="16,7" />

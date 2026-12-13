@@ -20,6 +20,15 @@ internal sealed class XboxAccountLabelResolver
 			: null;
 	}
 
+	public bool IsCurrent(UserContainerFolder location) =>
+		ulong.TryParse(location.UserTag, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var id) &&
+		id.ToString(CultureInfo.InvariantCulture) == _activeXboxXuid;
+
+	public string ShortName(UserContainerFolder location) =>
+		IsCurrent(location) && !string.IsNullOrWhiteSpace(_activeXboxGamertag)
+			? _activeXboxGamertag
+			: FormatUser(location.UserTag);
+
 	public string Format(UserContainerFolder location)
 	{
 		var label = FormatUser(location.UserTag);

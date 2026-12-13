@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory = $true)][string]$PortableDirectory,
     [Parameter(Mandatory = $true)][string]$OutputPath,
     [Parameter(Mandatory = $true)][string]$ApplicationVersion,
-    [string]$UpdateFeedPath
+    [string]$UpdateFeedPath,
+    [string]$CompilerPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,11 +16,27 @@ $isccCandidates = @(
     (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
     (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
 )
-$iscc = $isccCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+$iscc = if ($CompilerPath) {
+    (Resolve-Path -LiteralPath $CompilerPath -ErrorAction Stop).Path
+} else {
+    $isccCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+}
 if (-not $iscc) { throw 'Inno Setup ISCC.exe was not found.' }
-if (-not (Test-Path -LiteralPath (Join-Path $portable 'XgpSaveAssistant.exe'))) { throw 'Portable launcher is missing.' }
-if (-not (Test-Path -LiteralPath (Join-Path $portable 'App\XgpSaveAssistant.Updater.exe'))) { throw 'Updater is missing from the portable package.' }
-if (-not (Test-Path -LiteralPath (Join-Path $portable 'App\app.ico'))) { throw 'XSA icon is missing from the portable package.' }
+foreach ($file in @('XgpSaveAssistant.exe','App\XgpSaveAssistant.exe','App\XgpSaveAssistant.Updater.exe',
+        'App\app.ico','App\games.json','App\XgpSaveAssistant.dll','App\MainWindow.xbf','App\App.xbf')) {
+    $path = Join-Path $portable $file
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Incomplete portable package: $file" }
+    if ((Split-Path -Leaf $file) -eq 'XgpSaveAssistant.exe') {
+        $version = (Get-Item -LiteralPath $path).VersionInfo
+        if ($version.ProductVersion -ne $ApplicationVersion -or $version.FileVersion -ne "$ApplicationVersion.0") {
+            throw "Version mismatch: $file"
+        }
+    }
+}
+if (Get-ChildItem -LiteralPath $portable -Recurse -File -Force | Where-Object {
+    $_.FullName.Substring($portable.Length) -match '\\Backups\\|\\(games\.local\.json|operation-history\.json)(\.bak)?$|\.(sav|bak|log)$' -or
+    (-not $UpdateFeedPath -and $_.Name -eq 'update-feed.json')
+}) { throw 'Use a clean portable build without backups, user data or a test feed.' }
 $chineseLanguage = Join-Path $PSScriptRoot 'ChineseSimplified.isl'
 if (-not (Test-Path -LiteralPath $chineseLanguage)) { throw 'Chinese Simplified Inno Setup language file is missing.' }
 
@@ -38,8 +55,8 @@ Add-Type -AssemblyName System.Drawing
 $wizardBitmap = [System.Drawing.Bitmap]::new(164, 314)
 $wizardGraphics = [System.Drawing.Graphics]::FromImage($wizardBitmap)
 $wizardGraphics.Clear([System.Drawing.Color]::FromArgb(232, 246, 251))
-$wizardIcon = [System.Drawing.Icon]::ExtractAssociatedIcon((Join-Path $portable 'App\app.ico'))
 $iconSize = 128
+$wizardIcon = [System.Drawing.Icon]::new((Join-Path $portable 'App\app.ico'), $iconSize, $iconSize)
 $wizardGraphics.DrawIcon($wizardIcon, [System.Drawing.Rectangle]::new(18, 93, $iconSize, $iconSize))
 $wizardGraphics.Dispose()
 $wizardIcon.Dispose()
@@ -59,6 +76,9 @@ $iss = @"
 AppId={{B8C2D2B1-0D25-48E0-9D7C-3E69E8C0D3AF}
 AppName=XGP 存档助手
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}.0
+VersionInfoProductTextVersion={#AppVersion}
+VersionInfoTextVersion={#AppVersion}
 UninstallDisplayName=XGP 存档助手
 AppPublisher=XGP 存档助手
 DefaultDirName={localappdata}\Programs\XgpSaveAssistant
@@ -76,7 +96,8 @@ UninstallDisplayIcon={app}\XgpSaveAssistant.exe
 WizardStyle=modern
 Compression=lzma2/ultra64
 SolidCompression=yes
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 CloseApplications=yes
 RestartApplications=no
 Uninstallable=yes

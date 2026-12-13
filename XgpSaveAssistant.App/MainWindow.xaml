@@ -4,91 +4,262 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="XGP 存档助手">
 
-    <Grid x:Name="RootGrid" Loaded="RootGrid_Loaded" AllowDrop="True"
-          Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="68" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="36" />
-        </Grid.RowDefinitions>
-
-        <Border Grid.Row="0" Background="{ThemeResource LayerFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,0,1">
-            <Grid Margin="22,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center" Spacing="2">
-                    <TextBlock x:Name="AppTitleText" Text="XGP 存档助手" FontSize="20" FontWeight="SemiBold" />
-                    <TextBlock x:Name="AppSubtitleText" Text="本地存档管理" Style="{StaticResource CaptionStyle}" />
-                </StackPanel>
-                <Grid Grid.Column="1">
-                <Border x:Name="UpdatePanel" Canvas.ZIndex="2" Height="48" Margin="28,0,12,0"
-                        Padding="12,0,8,0" CornerRadius="7" BorderThickness="1"
-                        VerticalAlignment="Center" Visibility="Collapsed">
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <FontIcon x:Name="UpdateIcon" FontSize="15" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" x:Name="UpdateSummaryText" VerticalAlignment="Center"
-                                   FontSize="13" FontWeight="SemiBold" MaxLines="1"
-                                   TextTrimming="CharacterEllipsis" />
-                        <Button Grid.Column="2" x:Name="UpdateActionButton" Content="立即更新"
-                                Style="{StaticResource RoundButtonStyle}" MinHeight="32" Padding="12,5"
-                                Visibility="Collapsed" Click="UpdateAction_Click" />
-                        <Button Grid.Column="3" x:Name="UpdateDismissButton" Width="32" Height="32"
-                                Padding="0" CornerRadius="7" Click="UpdateDismiss_Click"
-                                ToolTipService.ToolTip="关闭提示">
-                            <FontIcon Glyph="&#xE711;" FontSize="12" />
-                        </Button>
-                    </Grid>
-                </Border>
-                <Border x:Name="MessagePanel" Canvas.ZIndex="1" Height="48" Margin="28,0,12,0"
-                        Padding="12,0,8,0" CornerRadius="7" BorderThickness="1"
-                        VerticalAlignment="Center" Visibility="Collapsed">
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <FontIcon x:Name="MessageIcon" FontSize="15" VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" x:Name="MessageSummaryText" VerticalAlignment="Center"
-                                   FontSize="13" FontWeight="SemiBold" MaxLines="1"
-                                   TextTrimming="CharacterEllipsis" />
-                        <Button Grid.Column="2" x:Name="MessageDetailsButton" Content="查看详情"
-                                Style="{StaticResource RoundButtonStyle}" MinHeight="32" Padding="12,5"
-                                Visibility="Collapsed" Click="MessageDetails_Click" />
-                        <Button Grid.Column="3" x:Name="MessageActionButton" Content="验证通过"
-                                Style="{StaticResource RoundButtonStyle}" MinHeight="32" Padding="12,5"
-                                Visibility="Collapsed" Click="MessageAction_Click" />
-                        <Button Grid.Column="4" x:Name="DismissMessageButton" Width="32" Height="32"
-                                Padding="0" CornerRadius="7" Click="DismissMessage_Click"
-                                ToolTipService.ToolTip="关闭提示">
-                            <FontIcon Glyph="&#xE711;" FontSize="12" />
-                        </Button>
-                    </Grid>
-                </Border>
+    <Grid x:Name="RootGrid" Loaded="RootGrid_Loaded" AllowDrop="True" Background="{ThemeResource WindowChromeBrush}">
+        <Grid.Resources>
+            <SolidColorBrush x:Key="SwitchSelectedBackground" Color="#2A5147"/>
+            <SolidColorBrush x:Key="SwitchSelectedHoverBackground" Color="#386658"/>
+            <SolidColorBrush x:Key="SwitchSelectedForeground" Color="#AAF4D6"/>
+            <ControlTemplate x:Key="SwitchItem" TargetType="ListViewItem">
+                <Grid>
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal"/>
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="Surface.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="Surface.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}"/>
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Selected">
+                                <VisualState.Setters>
+                                    <Setter Target="Surface.Background" Value="{StaticResource SwitchSelectedBackground}"/>
+                                    <Setter Target="Surface.Foreground" Value="{StaticResource SwitchSelectedForeground}"/>
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="PointerOverSelected">
+                                <VisualState.Setters>
+                                    <Setter Target="Surface.Background" Value="{StaticResource SwitchSelectedHoverBackground}"/>
+                                    <Setter Target="Surface.Foreground" Value="{StaticResource SwitchSelectedForeground}"/>
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="PressedSelected">
+                                <VisualState.Setters>
+                                    <Setter Target="Surface.Background" Value="{StaticResource SwitchSelectedHoverBackground}"/>
+                                    <Setter Target="Surface.Foreground" Value="{StaticResource SwitchSelectedForeground}"/>
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled"/>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <ContentPresenter x:Name="Surface" Background="Transparent" CornerRadius="7"
+                                      Foreground="{TemplateBinding Foreground}" VerticalContentAlignment="Center"
+                                      HorizontalContentAlignment="Center" Padding="{TemplateBinding Padding}"
+                                      Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"/>
                 </Grid>
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}" Click="Refresh_Click"
-                            ToolTipService.ToolTip="重新扫描游戏">
-                        <FontIcon Glyph="&#xE72C;" FontSize="16" />
-                    </Button>
-                    <Button x:Name="MoreButton" Style="{StaticResource IconButtonStyle}"
-                            ToolTipService.ToolTip="更多">
-                        <FontIcon Glyph="&#xE712;" FontSize="16" />
+            </ControlTemplate>
+            <Style x:Key="RailItem" TargetType="ListViewItem">
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="Width" Value="68"/>
+                <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="MinHeight" Value="64"/>
+                <Setter Property="Template" Value="{StaticResource SwitchItem}"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="Margin" Value="6,3"/>
+                <Setter Property="CornerRadius" Value="7"/>
+            </Style>
+            <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TransferAccent}"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="CornerRadius" Value="6"/>
+                <Setter Property="Padding" Value="8,6"/>
+            </Style>
+            <Style x:Key="WideRow" TargetType="ListViewItem">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Padding" Value="10,7"/>
+            </Style>
+            <Style x:Key="Heading" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="FontSize" Value="18"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            </Style>
+            <DataTemplate x:Key="LibraryEntry">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Grid Width="32" Height="32">
+                        <FontIcon Glyph="&#xE7FC;" Visibility="{Binding FallbackVisibility}"/>
+                        <Border CornerRadius="5"><Border.Background><ImageBrush ImageSource="{Binding Logo}" Stretch="UniformToFill"/></Border.Background></Border>
+                    </Grid>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" MaxWidth="238" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding SummaryStatusLabel}" TextTrimming="CharacterEllipsis" MaxWidth="238" Style="{StaticResource CaptionStyle}"/>
+                    </StackPanel>
+                </StackPanel>
+            </DataTemplate>
+        </Grid.Resources>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <Grid RequestedTheme="Dark" Margin="0,0,0,7">
+            <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition Height="57"/></Grid.RowDefinitions>
+            <Grid x:Name="TitleSurface" Background="Transparent" ColumnSpacing="14" Padding="20,0,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/><ColumnDefinition Width="0.92*" MaxWidth="294"/><ColumnDefinition Width="*" MinWidth="340"/>
+                </Grid.ColumnDefinitions>
+                <Grid ColumnSpacing="10" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Image x:Name="BrandImage" Width="26" Height="26"/>
+                    <TextBlock x:Name="AppTitleText" Grid.Column="1" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                </Grid>
+                <AutoSuggestBox Grid.Column="1" x:Name="SearchBox" PlaceholderText="搜索游戏或包名" QueryIcon="Find"
+                    ItemTemplate="{StaticResource LibraryEntry}" TextMemberPath="Name" MaxWidth="300" MaxSuggestionListHeight="380"
+                    TextChanged="SearchBox_TextChanged" QuerySubmitted="SearchBox_QuerySubmitted" VerticalAlignment="Center" CornerRadius="6"/>
+                <Grid Grid.Column="2" ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/><ColumnDefinition x:Name="CaptionSpace" Width="0"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid x:Name="SingleAccount" Grid.Column="0" ColumnSpacing="8"
+                                HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE77B;" FontSize="16"/>
+                        <TextBlock x:Name="SingleUserName" Grid.Column="1" MaxWidth="180" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                    <Button Grid.Column="0" x:Name="UserButton" HorizontalAlignment="Right" Style="{StaticResource SubtleButtonStyle}" Padding="6,5" Visibility="Collapsed">
+                        <Grid ColumnSpacing="7">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xE77B;" FontSize="16"/>
+                            <TextBlock x:Name="SelectedUserText" Grid.Column="1" MaxWidth="138" TextTrimming="CharacterEllipsis"/>
+                            <FontIcon Grid.Column="2" Glyph="&#xE70D;" FontSize="11"/>
+                        </Grid>
                         <Button.Flyout>
-                            <MenuFlyout FlyoutBase.Placement="Bottom">
+                            <MenuFlyout x:Name="UserMenu" Placement="BottomEdgeAlignedRight"/>
+                        </Button.Flyout>
+                    </Button>
+                    <Button Grid.Column="1" x:Name="RefreshButton" Style="{StaticResource SubtleButtonStyle}" Click="Refresh_Click" Width="38" Height="36" Padding="0">
+                        <FontIcon Glyph="&#xE72C;" FontSize="16"/>
+                    </Button>
+                    <Border Grid.Column="2" Height="18" Width="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                </Grid>
+            </Grid>
+            <Grid Grid.Row="1" ColumnSpacing="8" Margin="20,0,18,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <ListView x:Name="GameList" SelectionMode="Single" SelectionChanged="GameList_SelectionChanged"
+                          ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollMode="Enabled"
+                          ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollMode="Disabled">
+                    <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListView.ItemsPanel>
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem">
+                            <Setter Property="Template" Value="{StaticResource SwitchItem}"/>
+                            <Setter Property="Margin" Value="0,4,7,5"/>
+                            <Setter Property="Padding" Value="13,5,14,5"/>
+                            <Setter Property="CornerRadius" Value="7"/>
+                            <Setter Property="VerticalContentAlignment" Value="Center"/>
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="10" ToolTipService.ToolTip="{Binding SummaryStatusLabel}">
+                                <Grid Width="32" Height="32">
+                                    <FontIcon Glyph="&#xE7FC;" FontSize="20" Visibility="{Binding FallbackVisibility}"/>
+                                    <Border CornerRadius="5"><Border.Background><ImageBrush ImageSource="{Binding Logo}" Stretch="UniformToFill"/></Border.Background></Border>
+                                </Grid>
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" MaxWidth="190" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{Binding Name}"/>
+                                <Button Visibility="{Binding VerificationVisibility}" Content="{Binding VerificationText}" Click="MessageAction_Click"
+                                        ToolTipService.ToolTip="{Binding VerificationTip}" VerticalAlignment="Center"
+                                        FontWeight="SemiBold" FontSize="12" Padding="8,2" MinHeight="24" CornerRadius="5"
+                                        Background="#534125" Foreground="#FFDA8F" BorderThickness="0"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <Button x:Name="LibraryButton" Grid.Column="1" Style="{StaticResource SubtleButtonStyle}" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xECA5;" FontSize="15"/>
+                        <TextBlock x:Name="GamesHeadingText"/>
+                        <TextBlock x:Name="GameCountText" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <FontIcon Glyph="&#xE70D;" FontSize="11"/>
+                    </StackPanel>
+                    <Button.Flyout>
+                        <Flyout x:Name="LibraryFlyout" Placement="BottomEdgeAlignedRight" Opening="LibraryFlyout_Opening">
+                            <Flyout.FlyoutPresenterStyle>
+                                <Style TargetType="FlyoutPresenter">
+                                    <Setter Property="Padding" Value="6,8"/>
+                                    <Setter Property="CornerRadius" Value="8"/>
+                                </Style>
+                            </Flyout.FlyoutPresenterStyle>
+                            <ListView x:Name="LibraryList" Width="336" MaxHeight="360" IsItemClickEnabled="True"
+                                      SelectionMode="None" ItemClick="LibraryList_Click">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="MinHeight" Value="58"/>
+                                        <Setter Property="Margin" Value="0,1"/>
+                                        <Setter Property="Padding" Value="14,8"/>
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnSpacing="14" ToolTipService.ToolTip="{Binding Name}">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="24"/></Grid.ColumnDefinitions>
+                                            <FontIcon Grid.Column="2" FontSize="15" Glyph="&#xE73E;" Foreground="{ThemeResource TransferAccent}" Visibility="{Binding LibraryCheck}"/>
+                                            <Grid Height="34">
+                                                <FontIcon Glyph="&#xE7FC;" Visibility="{Binding FallbackVisibility}"/>
+                                                <Border CornerRadius="6"><Border.Background><ImageBrush ImageSource="{Binding Logo}" Stretch="UniformToFill"/></Border.Background></Border>
+                                            </Grid>
+                                            <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                                <TextBlock Text="{Binding SummaryStatusLabel}" ToolTipService.ToolTip="{Binding SummaryStatusLabel}" TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionStyle}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </Grid>
+        </Grid>
+        <InfoBar x:Name="RiskAlert" Grid.Row="1" IsOpen="False" Severity="Warning" AutomationProperties.LiveSetting="Assertive">
+            <InfoBar.ActionButton>
+                <Button x:Name="RiskDetailsButton" Visibility="Collapsed" Click="MessageDetails_Click"/>
+            </InfoBar.ActionButton>
+        </InfoBar>
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid RequestedTheme="Dark" Margin="0,10,0,12">
+                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <ListView x:Name="WorkspaceTabs" SelectionMode="Single" ItemContainerStyle="{StaticResource RailItem}"
+                          SelectionChanged="WorkspaceTabs_SelectionChanged">
+                    <ListViewItem x:Name="ReplaceTab">
+                        <StackPanel Spacing="6">
+                            <FontIcon Glyph="&#xE8AB;" FontSize="19"/>
+                            <TextBlock x:Name="ReplaceLabel" FontSize="12" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </ListViewItem>
+                    <ListViewItem x:Name="ExportTab">
+                        <StackPanel Spacing="6">
+                            <FontIcon Glyph="&#xE896;" FontSize="19"/>
+                            <TextBlock x:Name="ExportLabel" FontSize="12" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </ListViewItem>
+                    <ListViewItem x:Name="SavesTab">
+                        <StackPanel Spacing="6">
+                            <FontIcon Glyph="&#xE81C;" FontSize="19"/>
+                            <TextBlock x:Name="SavesLabel" FontSize="12" HorizontalAlignment="Center"/>
+                        </StackPanel>
+                    </ListViewItem>
+                </ListView>
+                <StackPanel Grid.Row="1" Spacing="6" HorizontalAlignment="Center">
+                    <Button x:Name="CustomPathButton" Style="{StaticResource SubtleButtonStyle}" Click="CustomPath_Click" Width="44" Height="38">
+                        <FontIcon Glyph="&#xE8F4;" FontSize="18"/>
+                    </Button>
+                    <Button x:Name="MoreButton" AutomationProperties.Name="More" Style="{StaticResource SubtleButtonStyle}" Width="44" Height="38" Padding="0"
+                            ToolTipService.ToolTip="更多">
+                        <Grid Width="24" Height="22">
+                            <FontIcon Glyph="&#xE712;" FontSize="16" />
+                            <Ellipse x:Name="UpdateDot" Width="7" Height="7" HorizontalAlignment="Right" VerticalAlignment="Top" Fill="{ThemeResource TransferAccent}" Visibility="Collapsed"/>
+                        </Grid>
+                        <Button.Flyout>
+                            <MenuFlyout Placement="RightEdgeAlignedBottom">
                                 <MenuFlyoutItem x:Name="InstructionsMenuItem" Text="使用说明" Click="OpenInstructions_Click" />
+                                <MenuFlyoutItem x:Name="UpdateActionMenuItem" Visibility="Collapsed" Click="UpdateAction_Click"/>
                                 <MenuFlyoutItem x:Name="CheckUpdatesMenuItem" Text="检查更新" Click="CheckForUpdates_Click" />
                                 <MenuFlyoutSubItem x:Name="LanguageMenuItem" Text="语言">
                                     <MenuFlyoutItem x:Name="ChineseLanguageMenuItem" Text="简体中文" Click="ChineseLanguage_Click" />
@@ -101,309 +272,296 @@
                     </Button>
                 </StackPanel>
             </Grid>
-        </Border>
-
-        <Grid Grid.Row="1">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="304" />
-                <ColumnDefinition Width="1" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-
-            <Border Grid.Column="0" Background="{ThemeResource LayerFillColorDefaultBrush}">
-                <Grid Margin="18">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <Grid Margin="0,0,0,12">
+            <Grid Grid.Column="1" x:Name="RightPane" Background="{ThemeResource LayerFillColorAltBrush}" CornerRadius="8,0,0,0">
+                <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+                    <FontIcon Glyph="&#xE7FC;" FontSize="36" Foreground="{ThemeResource TransferAccent}"/>
+                    <TextBlock x:Name="EmptyTitleText" Style="{StaticResource Heading}" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="EmptyDescriptionText" Style="{StaticResource CaptionStyle}" HorizontalAlignment="Center"/>
+                </StackPanel>
+                <Grid x:Name="Workspace" Visibility="Collapsed" Background="{ThemeResource LayerFillColorAltBrush}">
+                    <Grid x:Name="ReplacePage">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="31*" MinWidth="294" MaxWidth="395"/>
+                            <ColumnDefinition Width="69*"/>
                         </Grid.ColumnDefinitions>
-                            <TextBlock x:Name="GamesHeadingText" Text="Xbox 游戏" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
-                        <Border Grid.Column="1" Background="{StaticResource BrandSoftBrush}" CornerRadius="7" Padding="9,4">
-                            <TextBlock x:Name="GameCountText" Text="0" Foreground="{StaticResource BrandBrush}" FontWeight="SemiBold" />
-                        </Border>
-                    </Grid>
-
-                    <TextBox Grid.Row="1" x:Name="SearchBox" PlaceholderText="搜索游戏或包名"
-                             TextChanged="SearchBox_TextChanged" Margin="0,0,0,12" CornerRadius="7">
-                        <TextBox.HeaderTemplate>
-                            <DataTemplate />
-                        </TextBox.HeaderTemplate>
-                    </TextBox>
-
-                    <ListView Grid.Row="2" x:Name="GameList" SelectionChanged="GameList_SelectionChanged"
-                              SelectionMode="Single" HorizontalContentAlignment="Stretch">
-                        <ListView.ItemContainerStyle>
-                            <Style TargetType="ListViewItem">
-                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                <Setter Property="Margin" Value="0,0,0,4" />
-                                <Setter Property="Padding" Value="10" />
-                                <Setter Property="CornerRadius" Value="8" />
-                            </Style>
-                        </ListView.ItemContainerStyle>
-                        <ListView.ItemTemplate>
-                            <DataTemplate>
-                                <Grid MinHeight="54">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel VerticalAlignment="Center" Spacing="3">
-                                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding Package}" Style="{StaticResource CaptionStyle}" TextTrimming="CharacterEllipsis" />
+                        <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,0,1,0" Padding="20,0,20,16">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="60"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="SourceTitle" Style="{StaticResource Heading}"/>
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,0,12">
+                                <Grid>
+                                    <Grid x:Name="DropSurface" Height="304" VerticalAlignment="Top">
+                                        <Rectangle Fill="{ThemeResource TransferMuted}" Stroke="{ThemeResource TransferHelper}" StrokeDashArray="4,3" Opacity="0.7" RadiusX="8" RadiusY="8"/>
+                                        <StackPanel Margin="7,20" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10">
+                                            <FontIcon x:Name="DropIcon" Glyph="&#xE8B7;" FontSize="38" Margin="0,0,0,8" Foreground="{ThemeResource TransferAccent}"/>
+                                            <TextBlock x:Name="DropTitle" Style="{StaticResource Heading}" HorizontalAlignment="Center"/>
+                                            <TextBlock x:Name="DropSubtitle" Style="{StaticResource CaptionStyle}" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
+                                            <StackPanel x:Name="PickerActions" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8" Margin="0,14,0,0">
+                                                <Button x:Name="BrowseSourceButton" Style="{StaticResource RoundAccentButtonStyle}" Padding="10,6" Click="BrowseSource_Click">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8A5;" FontSize="15"/><TextBlock x:Name="ChooseFileText" FontSize="13"/></StackPanel>
+                                                </Button>
+                                                <Button x:Name="BrowseFolderButton" Style="{StaticResource RoundButtonStyle}" Padding="10,6" Click="BrowseFolder_Click">
+                                                    <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8B7;" FontSize="15"/><TextBlock x:Name="ChooseFolderText" FontSize="13"/></StackPanel>
+                                                </Button>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Grid>
+                                    <StackPanel x:Name="SourceReview" Visibility="Collapsed" Spacing="13">
+                                        <Grid CornerRadius="7" BorderThickness="1" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Background="{ThemeResource TransferMuted}" Padding="14" ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE8B7;" FontSize="22" Foreground="{ThemeResource TransferAccent}"/>
+                                            <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                                                <TextBlock x:Name="SourcePathBox" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="SourceCount" Style="{StaticResource CaptionStyle}"/>
+                                            </StackPanel>
+                                            <Button x:Name="ClearSourceButton" Grid.Column="2" Style="{StaticResource SubtleButtonStyle}" Click="ClearSource_Click" Padding="8">
+                                                <FontIcon Glyph="&#xE711;" FontSize="12"/>
+                                            </Button>
+                                        </Grid>
+                                        <Grid Height="31" Margin="3,0">
+                                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                <FontIcon Glyph="&#xE8AB;" FontSize="16" Foreground="{ThemeResource TransferAccent}"/>
+                                                <TextBlock x:Name="ChangedText" Foreground="{ThemeResource TransferAccent}"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="ChangedCount" Foreground="{ThemeResource TransferAccent}" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="16"/>
+                                        </Grid>
+                                        <Grid Height="31" Margin="3,0">
+                                            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                                                <FontIcon Glyph="&#xE94E;" FontSize="16" />
+                                                <TextBlock x:Name="SameText"/>
+                                            </StackPanel>
+                                            <TextBlock x:Name="SameCount" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="16"/>
+                                        </Grid>
+                                        <Button x:Name="ShowExtrasButton" Style="{StaticResource SubtleButtonStyle}" Click="ShowExtras_Click"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="2,5">
+                                            <Grid ColumnSpacing="9">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <FontIcon Glyph="&#xE7BA;" FontSize="16" Foreground="{ThemeResource TransferWarning}"/>
+                                                <TextBlock x:Name="ExtraText" Grid.Column="1" Foreground="{ThemeResource TransferWarning}"/>
+                                                <TextBlock x:Name="ExtraCount" Grid.Column="3" Foreground="{ThemeResource TransferWarning}" FontWeight="SemiBold" FontSize="16"/>
+                                                <FontIcon x:Name="ExtraArrow" Grid.Column="2" HorizontalAlignment="Left" Glyph="&#xE76C;" FontSize="12" Foreground="{ThemeResource TransferWarning}"/>
+                                            </Grid>
+                                        </Button>
+                                        <StackPanel x:Name="ExtraActions" Spacing="7">
+                                            <StackPanel x:Name="ExtraHint" Spacing="3" Margin="3,0">
+                                                <TextBlock x:Name="ReasonTitle" Foreground="{ThemeResource TransferWarning}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock x:Name="ReasonDetail" TextWrapping="Wrap" Style="{StaticResource CaptionStyle}" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock x:Name="ExtraSummary" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                            <Button x:Name="RematchButton" Click="Rematch_Click" Style="{StaticResource Quiet}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                                    <FontIcon Glyph="&#xE72C;" FontSize="16"/>
+                                                    <TextBlock x:Name="RematchText" FontSize="13"/>
+                                                </StackPanel>
+                                            </Button>
+                                            <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                                            <Button x:Name="ArchiveExtraButton" Style="{StaticResource Quiet}" Click="ArchiveExtra_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                                                <StackPanel Orientation="Horizontal" Spacing="10">
+                                                    <FontIcon Glyph="&#xE896;" FontSize="16"/>
+                                                    <TextBlock x:Name="ArchiveExtraText" FontSize="13"/>
+                                                </StackPanel>
+                                            </Button>
+                                        </StackPanel>
                                     </StackPanel>
-                                    <TextBlock Grid.Column="1" Margin="8,0,0,0"
-                                               Text="{Binding SummaryStatusLabel}" Style="{StaticResource CaptionStyle}"
-                                               TextAlignment="Right" VerticalAlignment="Center" />
                                 </Grid>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-
-                    <Button Grid.Row="3" x:Name="CustomPathButton" Style="{StaticResource RoundButtonStyle}"
-                            Click="CustomPath_Click" HorizontalAlignment="Stretch" Margin="0,12,0,0">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon Glyph="&#xE8B7;" FontSize="14" />
-                            <TextBlock x:Name="AddPathText" Text="添加 WGS 路径..." />
-                        </StackPanel>
-                    </Button>
-                </Grid>
-            </Border>
-
-            <Border Grid.Column="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
-
-            <Grid Grid.Column="2" x:Name="RightPane">
-                <Grid x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <StackPanel HorizontalAlignment="Center" Spacing="12">
-                        <Border Width="72" Height="72" CornerRadius="18" Background="{StaticResource BrandSoftBrush}">
-                            <FontIcon Glyph="&#xE8B7;" FontSize="30" Foreground="{StaticResource BrandBrush}"
-                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <TextBlock x:Name="EmptyTitleText" Text="选择一个游戏开始" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                        <TextBlock x:Name="EmptyDescriptionText" Text="选择后查看安装、配置与本地存档状态" Style="{StaticResource CaptionStyle}" />
-                    </StackPanel>
-                </Grid>
-
-                <Grid x:Name="Workspace" Visibility="Collapsed" Margin="24,18,24,20">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel VerticalAlignment="Center" Spacing="3">
-                            <TextBlock x:Name="SelectedGameName" FontSize="22" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                            <TextBlock x:Name="SelectedGamePackage" Style="{StaticResource CaptionStyle}" TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                        <ComboBox Grid.Column="1" x:Name="UserCombo" Header="存档账户"
-                                  MinWidth="220" MaxWidth="360" Margin="20,0,0,0"
-                                  HorizontalAlignment="Right" CornerRadius="7"
-                                  SelectionChanged="UserCombo_SelectionChanged">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate>
-                                    <TextBlock Text="{Binding Label}" MaxWidth="320"
-                                               TextTrimming="CharacterEllipsis" TextAlignment="Right" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
+                            </ScrollViewer>
+                            <Grid x:Name="RecentPanel" Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" Padding="0,14,0,0">
+                                <StackPanel Spacing="7">
+                                    <TextBlock x:Name="RecentTitle" FontWeight="SemiBold" FontSize="15"/>
+                                    <Button x:Name="RecentButton" Click="Recent_Click" Style="{StaticResource SubtleButtonStyle}" HorizontalAlignment="Stretch" Padding="2,6" HorizontalContentAlignment="Stretch">
+                                        <Grid ColumnSpacing="7">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE81C;" FontSize="16"/>
+                                            <TextBlock x:Name="RecentText" Grid.Column="1" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12"/>
+                                        </Grid>
+                                    </Button>
+                                </StackPanel>
+                                <FontIcon Glyph="&#xE73E;" Foreground="{ThemeResource TransferAccent}" FontSize="14" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,8,0"/>
+                            </Grid>
+                        </Grid>
+                        <Grid Grid.Column="1" Margin="22,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="60"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="PanelTitle" Style="{StaticResource Heading}"/>
+                                <TextBlock x:Name="SaveSummary" Grid.Column="1" Style="{StaticResource CaptionStyle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                <Button Grid.Column="2" x:Name="FolderLink" Style="{StaticResource Quiet}" Click="OpenSave_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="6"><FontIcon Glyph="&#xE8B7;" FontSize="15"/><TextBlock x:Name="FolderText" FontSize="13"/></StackPanel>
+                                </Button>
+                                <Button Grid.Column="2" x:Name="BackToReview" Visibility="Collapsed" Click="BackToReview_Click" Style="{StaticResource Quiet}"/>
+                            </Grid>
+                            <Grid Grid.Row="1" x:Name="TablePane">
+                                <Grid.RowDefinitions><RowDefinition Height="34"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                <Grid Padding="10,0" ColumnSpacing="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="5">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="98"/><ColumnDefinition Width="86"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" x:Name="NameColumn" VerticalAlignment="Center" Style="{StaticResource CaptionStyle}" HorizontalAlignment="Left"/>
+                                    <TextBlock Grid.Column="1" x:Name="LocalColumn" VerticalAlignment="Center" Style="{StaticResource CaptionStyle}" HorizontalAlignment="Right"/>
+                                    <TextBlock Grid.Column="2" x:Name="SourceColumn" VerticalAlignment="Center" Style="{StaticResource CaptionStyle}" HorizontalAlignment="Right"/>
+                                    <TextBlock Grid.Column="3" x:Name="ActionColumn" VerticalAlignment="Center" Style="{StaticResource CaptionStyle}" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <ListView Grid.Row="1" x:Name="PreviewList" SelectionMode="None" ItemContainerStyle="{StaticResource WideRow}">
+                                    <ListView.ItemTemplate><DataTemplate>
+                                        <Grid MinHeight="40" ColumnSpacing="6">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="98"/><ColumnDefinition Width="86"/><ColumnDefinition Width="70"/></Grid.ColumnDefinitions>
+                                            <Grid ColumnSpacing="9" ToolTipService.ToolTip="{Binding Tooltip}">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                <FontIcon Glyph="&#xE7C3;" FontSize="15" Foreground="{ThemeResource TransferAccent}"/>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                    <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" FontSize="14" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="{Binding Origin}" Visibility="{Binding OriginVisibility}" Style="{StaticResource CaptionStyle}" TextTrimming="CharacterEllipsis"/>
+                                                </StackPanel>
+                                            </Grid>
+                                            <TextBlock Grid.Column="1" Grid.ColumnSpan="{Binding LocalSpan}" Text="{Binding LocalColumnText}" HorizontalAlignment="Right" FontSize="13" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding Modified}"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding Incoming}" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <FontIcon Glyph="{Binding StatusGlyph}" FontSize="13" Foreground="{ThemeResource TransferAccent}"/>
+                                                <TextBlock Text="{Binding StatusLabel}" FontSize="13"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </DataTemplate></ListView.ItemTemplate>
+                                </ListView>
+                                <TextBlock x:Name="LocalEmpty" Grid.Row="1" Style="{StaticResource CaptionStyle}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            </Grid>
+                            <ListView Grid.Row="1" x:Name="ExtraList" ItemContainerStyle="{StaticResource WideRow}" Visibility="Collapsed" SelectionMode="None" IsItemClickEnabled="True" ItemClick="ExtraList_Click">
+                                <ListView.ItemTemplate><DataTemplate>
+                                    <Grid MinHeight="58" ColumnSpacing="13">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="{Binding Glyph}" Foreground="{ThemeResource TransferAccent}" FontSize="17"/>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                            <TextBlock Text="{Binding Display}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding Detail}" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="13"/>
+                                    </Grid>
+                                </DataTemplate></ListView.ItemTemplate>
+                            </ListView>
+                            <Grid Grid.Row="2" x:Name="ReviewPane" Visibility="Collapsed" ColumnSpacing="8" BorderThickness="0,1,0,0" Padding="0,12" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="PreviewHint" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+                                <Button Grid.Column="1" x:Name="CancelReview" Click="ClearSource_Click" Style="{StaticResource RoundButtonStyle}"/>
+                                <Button Grid.Column="2" x:Name="ApplyButton" Style="{StaticResource RoundAccentButtonStyle}" IsEnabled="False" Click="Apply_Click"/>
+                            </Grid>
+                        </Grid>
                     </Grid>
+                    <Grid x:Name="ExportPage" Margin="24,18" Visibility="Collapsed">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
 
-                    <TabView x:Name="WorkspaceTabs" Grid.Row="1" Margin="0,12,0,0"
-                             IsAddTabButtonVisible="False" TabWidthMode="SizeToContent">
-                        <TabViewItem x:Name="ReplaceTab" Header="替换" IsClosable="False" MinWidth="104" MinHeight="40"
-                                     HorizontalContentAlignment="Center">
-                            <Grid x:Name="ReplaceArea" Padding="0,16,0,0">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-
-                                <Grid ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBox x:Name="SourcePathBox" IsReadOnly="True" PlaceholderText="选择文件，或拖入文件/文件夹" CornerRadius="7" />
-                                    <Button Grid.Column="1" x:Name="BrowseSourceButton" Style="{StaticResource RoundButtonStyle}"
-                                            Click="BrowseSource_Click" Content="选择来源" />
-                                </Grid>
-
-                                <Grid Grid.Row="1" Margin="0,14" ColumnSpacing="10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Border Background="{StaticResource BrandSoftBrush}" CornerRadius="8" Padding="14,10">
-                                        <StackPanel Spacing="2"><TextBlock x:Name="ReplaceLabelText" Text="替换" Foreground="#176A55" FontSize="12" /><TextBlock x:Name="ReplaceCount" Text="0" FontSize="22" FontWeight="SemiBold" /></StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="1" Background="{StaticResource CoolSoftBrush}" CornerRadius="8" Padding="14,10">
-                                        <StackPanel Spacing="2"><TextBlock x:Name="KeepLabelText" Text="保留" Foreground="#536273" FontSize="12" /><TextBlock x:Name="KeepCount" Text="0" FontSize="22" FontWeight="SemiBold" /></StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="2" Background="{StaticResource WarmSoftBrush}" CornerRadius="8" Padding="14,10">
-                                        <StackPanel Spacing="2"><TextBlock x:Name="IgnoreLabelText" Text="忽略来源" Foreground="#8A5B17" FontSize="12" /><TextBlock x:Name="IgnoreCount" Text="0" FontSize="22" FontWeight="SemiBold" /></StackPanel>
-                                    </Border>
-                                </Grid>
-
-                                <Border Grid.Row="2" Style="{StaticResource CardStyle}" Padding="0">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="38" />
-                                            <RowDefinition Height="*" />
-                                        </Grid.RowDefinitions>
-                                        <Grid Background="{ThemeResource SubtleFillColorSecondaryBrush}" Padding="14,0">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="110" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                            <TextBlock x:Name="PreviewStatusHeaderText" Text="状态" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="PreviewPathHeaderText" Grid.Column="1" Text="逻辑路径" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        </Grid>
-                                        <ListView Grid.Row="1" x:Name="PreviewList" SelectionMode="None" HorizontalContentAlignment="Stretch">
-                                            <ListView.ItemContainerStyle>
-                                                <Style TargetType="ListViewItem">
-                                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                                    <Setter Property="Padding" Value="14,8" />
-                                                    <Setter Property="MinHeight" Value="38" />
-                                                </Style>
-                                            </ListView.ItemContainerStyle>
-                                            <ListView.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions><ColumnDefinition Width="110" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
-                                                        <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                                            <FontIcon Glyph="{Binding StatusGlyph}" FontSize="12" Foreground="{Binding StatusBrush}" />
-                                                            <TextBlock Text="{Binding StatusLabel}" Foreground="{Binding StatusBrush}" />
-                                                        </StackPanel>
-                                                        <TextBlock Grid.Column="1" Text="{Binding LogicalPath}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </ListView.ItemTemplate>
-                                        </ListView>
-                                    </Grid>
-                                </Border>
-
-                                <Grid Grid.Row="3" Margin="0,14,0,0">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <TextBlock x:Name="PreviewHint" Text="尚未选择来源" Style="{StaticResource CaptionStyle}" VerticalAlignment="Center" />
-                                    <Button Grid.Column="1" x:Name="ApplyButton" Style="{StaticResource RoundAccentButtonStyle}"
-                                            Content="执行替换" IsEnabled="False" Click="Apply_Click" />
-                                </Grid>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="TargetCountText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                <ComboBox x:Name="ExportMode" Grid.Column="1" SelectedIndex="0" VerticalAlignment="Center" MinWidth="148" AutomationProperties.Name="Export format">
+                                    <ComboBoxItem x:Name="ModeZip" Content="迁移包 (.zip)"/>
+                                    <ComboBoxItem x:Name="ModeFiles" Content="普通文件夹"/>
+                                </ComboBox>
+                                <Button Grid.Column="2" x:Name="ExportButton" Style="{StaticResource RoundAccentButtonStyle}" Content="导出" Click="Export_Click" VerticalAlignment="Center" />
                             </Grid>
-                        </TabViewItem>
 
-                        <TabViewItem x:Name="ExportTab" Header="导出" IsClosable="False" MinWidth="104" MinHeight="40"
-                                     HorizontalContentAlignment="Center">
-                            <Grid Padding="0,18,0,0">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                </Grid.RowDefinitions>
-
-                                <Border Style="{StaticResource CardStyle}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="5">
-                                            <TextBlock x:Name="ExportTitleText" Text="导出当前存档" FontSize="16" FontWeight="SemiBold" />
-                                            <TextBlock x:Name="TargetCountText" Text="0 个 WGS 文件" Style="{StaticResource CaptionStyle}" />
-                                            <TextBlock x:Name="ExportDescriptionText" Text="导出不会修改本机存档，建议在替换前先保留一份原始副本。" Style="{StaticResource CaptionStyle}" />
-                                        </StackPanel>
-                                        <Button Grid.Column="1" x:Name="ExportButton" Style="{StaticResource RoundAccentButtonStyle}"
-                                                Content="导出到文件夹" Click="Export_Click" VerticalAlignment="Center" />
+                            <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="0" Margin="0,14,0,0">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="38" />
+                                        <RowDefinition Height="*" />
+                                    </Grid.RowDefinitions>
+                                    <Grid Background="{ThemeResource SubtleFillColorSecondaryBrush}" Padding="14,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="92" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="ExportTypeHeaderText" Text="类型" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ExportPathHeaderText" Grid.Column="1" Text="导出路径" FontWeight="SemiBold" VerticalAlignment="Center" />
                                     </Grid>
-                                </Border>
-
-                                <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="0" Margin="0,14,0,0">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="38" />
-                                            <RowDefinition Height="*" />
-                                        </Grid.RowDefinitions>
-                                        <Grid Background="{ThemeResource SubtleFillColorSecondaryBrush}" Padding="14,0">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="92" />
-                                                <ColumnDefinition Width="*" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock x:Name="ExportTypeHeaderText" Text="类型" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                            <TextBlock x:Name="ExportPathHeaderText" Grid.Column="1" Text="导出路径" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        </Grid>
-                                        <ListView Grid.Row="1" x:Name="ExportPreviewList" SelectionMode="None"
-                                                  HorizontalContentAlignment="Stretch">
-                                            <ListView.ItemContainerStyle>
-                                                <Style TargetType="ListViewItem">
-                                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                                    <Setter Property="Padding" Value="14,8" />
-                                                    <Setter Property="MinHeight" Value="38" />
-                                                </Style>
-                                            </ListView.ItemContainerStyle>
-                                            <ListView.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="92" />
-                                                            <ColumnDefinition Width="*" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Text="{Binding TypeLabel}" Style="{StaticResource CaptionStyle}"
-                                                                   VerticalAlignment="Center" />
-                                                        <TextBlock Grid.Column="1" Text="{Binding OutputName}"
-                                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </ListView.ItemTemplate>
-                                        </ListView>
-                                    </Grid>
-                                </Border>
+                                    <ListView Grid.Row="1" x:Name="ExportPreviewList" SelectionMode="None"
+                                              HorizontalContentAlignment="Stretch">
+                                        <ListView.ItemContainerStyle>
+                                            <Style TargetType="ListViewItem">
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                                <Setter Property="Padding" Value="14,8" />
+                                                <Setter Property="MinHeight" Value="38" />
+                                            </Style>
+                                        </ListView.ItemContainerStyle>
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="92" />
+                                                        <ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding TypeLabel}" Style="{StaticResource CaptionStyle}"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding OutputName}" ToolTipService.ToolTip="{Binding OutputName}"
+                                                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    <Grid x:Name="BackupPage" Margin="24,18" RowSpacing="12" Visibility="Collapsed">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <StackPanel Spacing="3" VerticalAlignment="Center">
+                                    <TextBlock x:Name="BackupTitleText" FontSize="16" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="SelectedGameStatus" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" x:Name="OpenBackupsButton" Style="{StaticResource RoundButtonStyle}" Click="OpenBackups_Click"/>
                             </Grid>
-                        </TabViewItem>
-
-                        <TabViewItem x:Name="SavesTab" Header="存档与备份" IsClosable="False" MinWidth="104" MinHeight="40"
-                                     HorizontalContentAlignment="Center">
-                            <StackPanel Padding="0,18,0,0" Spacing="14">
-                                <Border Style="{StaticResource CardStyle}">
-                                    <Grid ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="5">
-                                            <TextBlock x:Name="CurrentSaveTitleText" Text="当前存档" FontSize="15" FontWeight="SemiBold" />
-                                            <TextBlock x:Name="SelectedGameStatus" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap" />
-                                            <TextBlock x:Name="SavePathBox" Text="尚未选择存档" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <Button Grid.Column="1" x:Name="OpenSaveButton" Style="{StaticResource RoundButtonStyle}" Content="打开" Click="OpenSave_Click" VerticalAlignment="Center" />
-                                    </Grid>
-                                </Border>
-                                <Border Style="{StaticResource CardStyle}">
-                                    <Grid ColumnSpacing="10">
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                        <StackPanel Spacing="5">
-                                            <TextBlock x:Name="BackupTitleText" Text="自动备份目录" FontSize="15" FontWeight="SemiBold" />
-                                            <TextBlock x:Name="BackupPathBox" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap" />
-                                            <TextBlock x:Name="BackupDescriptionText" Text="每次写入前都会创建独立备份；当前版本不提供一键恢复。" Style="{StaticResource CaptionStyle}" />
-                                        </StackPanel>
-                                        <Button Grid.Column="1" x:Name="OpenBackupsButton" Style="{StaticResource RoundButtonStyle}" Content="打开" Click="OpenBackups_Click" VerticalAlignment="Center" />
-                                    </Grid>
-                                </Border>
-                            </StackPanel>
-                        </TabViewItem>
-                    </TabView>
+                            <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="0">
+                                <Grid>
+                                    <ListView x:Name="BackupList" SelectionMode="Single" SelectionChanged="BackupSelectionChanged" HorizontalContentAlignment="Stretch">
+                                        <ListView.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Padding="6,10" ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                    <FontIcon Glyph="&#xE81C;" FontSize="16"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Time}" VerticalAlignment="Center" ToolTipService.ToolTip="{Binding Path}"/>
+                                                    <TextBlock Grid.Column="2" Text="{Binding Detail}" FontSize="12" VerticalAlignment="Center"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ListView.ItemTemplate>
+                                    </ListView>
+                                    <TextBlock x:Name="BackupEmpty" HorizontalAlignment="Center" VerticalAlignment="Center" Style="{StaticResource CaptionStyle}"/>
+                                </Grid>
+                            </Border>
+                            <Grid Grid.Row="2" ColumnSpacing="8">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Button x:Name="OpenSaveButton" Style="{StaticResource RoundButtonStyle}" Click="OpenSave_Click" VerticalAlignment="Center" />
+                                <Button x:Name="BackupExportButton" Grid.Column="1" Style="{StaticResource RoundButtonStyle}" Click="BackupExport_Click" IsEnabled="False"/>
+                                <Button x:Name="RestoreButton" Grid.Column="2" Style="{StaticResource RoundAccentButtonStyle}" Click="Restore_Click" IsEnabled="False"/>
+                            </Grid>
+                        </Grid>
+                </Grid>
+                <Border x:Name="NotificationToast" Visibility="Collapsed" Canvas.ZIndex="5" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                        Background="{ThemeResource TransferMuted}" BorderBrush="{ThemeResource TransferHelper}" BorderThickness="1"
+                        CornerRadius="7" Padding="14,6,7,6" MaxWidth="564" Margin="16,0,16,14">
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <FontIcon x:Name="ToastIcon" Glyph="&#xE73E;" FontSize="15" Foreground="{ThemeResource TransferAccent}"/>
+                        <TextBlock Grid.Column="1" x:Name="ToastText" AutomationProperties.LiveSetting="Polite" Foreground="{ThemeResource TransferAccent}"
+                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <Button Grid.Column="2" x:Name="MessageDetailsButton" Visibility="Collapsed" Style="{StaticResource Quiet}" Click="MessageDetails_Click"/>
+                        <Button Grid.Column="2" x:Name="ToastOpen" Visibility="Collapsed" Style="{StaticResource Quiet}" Click="ToastOpen_Click"/>
+                        <Button Grid.Column="3" x:Name="ToastDismiss" Style="{StaticResource SubtleButtonStyle}" Width="30" Height="30" Padding="0" Click="ToastDismiss_Click">
+                            <FontIcon Glyph="&#xE711;" FontSize="11"/>
+                        </Button>
+                    </Grid>
+                </Border>
+                <Grid Grid.Row="1" Height="27" Margin="16,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock x:Name="SelectedGameName" MaxWidth="260" Margin="0,0,16,0" TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionStyle}" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="StatusText" Grid.Column="1" AutomationProperties.LiveSetting="Polite" TextTrimming="CharacterEllipsis" Style="{StaticResource CaptionStyle}" VerticalAlignment="Center"/>
+                    <ProgressRing Grid.Column="2" x:Name="BusyRing" Width="16" Height="16" IsActive="False" Visibility="Collapsed"/>
                 </Grid>
             </Grid>
         </Grid>
-
-        <Border Grid.Row="2" Background="{ThemeResource LayerFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
-            <Grid Margin="18,0">
-                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                <TextBlock x:Name="StatusText" Text="就绪" Style="{StaticResource CaptionStyle}" VerticalAlignment="Center" />
-                <ProgressRing Grid.Column="1" x:Name="BusyRing" Width="18" Height="18" IsActive="False" Visibility="Collapsed" />
-            </Grid>
-        </Border>
     </Grid>
 </Window>

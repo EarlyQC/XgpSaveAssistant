@@ -24,12 +24,18 @@ public enum ImportPreviewStatus
 {
 	Replace,
 	Keep,
-	Ignore
+	Ignore,
+	Same
 }
 
 public sealed record ImportPreviewEntry(
 	string LogicalPath,
-	ImportPreviewStatus Status);
+	ImportPreviewStatus Status,
+	string? SourceName = null)
+{
+	public WgsEntryKey? Target { get; init; }
+	public long? SourceSize { get; init; }
+}
 
 public sealed record ImportPlan(
 	IReadOnlyList<PlannedWgsMutation> Mutations,
@@ -37,4 +43,8 @@ public sealed record ImportPlan(
 	IReadOnlyList<ImportPreviewEntry>? Preview = null,
 	string? DetectedHandler = null,
 	XgpSaveAssistant.Core.Records.HandlerArgs? DetectedHandlerArgs = null)
-	: OperationPlan;
+	: OperationPlan
+{
+	public string? GuardHash { get; init; }
+	internal IReadOnlyList<PlannedWgsMutation> CompareOnly { get; init; } = Array.Empty<PlannedWgsMutation>();
+}

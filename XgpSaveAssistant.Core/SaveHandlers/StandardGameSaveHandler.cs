@@ -1,5 +1,4 @@
 using System.Text;
-using System.IO.Compression;
 using XgpSaveAssistant.Core.Operations;
 using XgpSaveAssistant.Core.Records;
 
@@ -38,8 +37,24 @@ public sealed class StandardGameSaveHandler : IGameSaveHandler
 		};
 	}
 
-	private IReadOnlyList<MappedSaveEntry> MapEntries(GameSaveContext context) =>
-		_mapEntries(context).ToList();
+	internal IReadOnlyList<MappedSaveEntry> MapEntries(GameSaveContext context)
+	{
+		var entries = _mapEntries(context).ToList();
+		if (entries.Count == 0 && Id is GameSaveHandlerIds.OneFilePerContainer or GameSaveHandlerIds.FirstContainer or "scorn")
+			throw new InvalidDataException($"The current WGS layout does not match the '{Id}' mapping.");
+
+		var outputs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		foreach (var entry in entries)
+		{
+			var path = SaveImportSource.NormalizePath(entry.OutputName);
+			if (!outputs.Add(path))
+				throw new InvalidDataException($"Duplicate mapped output path: {path}");
+			if (!targets.Add($"{entry.Target.ContainerName}\n{entry.Target.FileName}"))
+				throw new InvalidDataException($"Duplicate WGS target: {entry.Target.ContainerName}/{entry.Target.FileName}");
+		}
+		return entries;
+	}
 
 	private sealed class ExportOperation : IGameSaveOperation
 	{
@@ -117,7 +132,7 @@ public sealed class StandardGameSaveHandler : IGameSaveHandler
 				.Append(new FileParameter(ReplacementKey, "Replacement file"))
 				.ToList();
 
-		public override Task<OperationPlan> PrepareAsync(
+		public override async Task<OperationPlan> PrepareAsync(
 			GameSaveContext context,
 			OperationArguments arguments,
 			ITempWorkspace workspace,
@@ -126,13 +141,11 @@ public sealed class StandardGameSaveHandler : IGameSaveHandler
 			cancellationToken.ThrowIfCancellationRequested();
 			arguments.Validate(GetParameters(context));
 			var selected = GetSelectedEntry(context, arguments);
-			OperationPlan plan = new ImportPlan(
-				new PlannedWgsMutation[]
-				{
-					new PlannedReplacement(selected.Target, arguments.GetRequiredString(ReplacementKey))
-				},
-				Array.Empty<string>());
-			return Task.FromResult(plan);
+			using var source = SaveImportSource.Open(arguments.GetRequiredString(ReplacementKey),
+				cancellationToken, forceSingleFile: true);
+			return await source.PrepareAsync(new[] { selected },
+				new Dictionary<string, string> { [selected.OutputName] = source.Names.Single() },
+				workspace, cancellationToken);
 		}
 	}
 
@@ -169,178 +182,23 @@ public sealed class StandardGameSaveHandler : IGameSaveHandler
 			if (!context.Source.Equals("wgs", StringComparison.OrdinalIgnoreCase))
 				throw new NotSupportedException("Batch replacement is supported only for WGS saves.");
 
-			var expected = BuildExpectedEntries(_handler.MapEntries(context));
-			if (expected.Count == 0)
+			var entries = _handler.MapEntries(context);
+			if (entries.Count == 0)
 				throw new InvalidOperationException("This handler does not expose any replaceable WGS entries.");
 
-			var sourcePath = arguments.GetRequiredString(SourceKey);
-			BatchSourceResult source;
-			if (Directory.Exists(sourcePath))
-				source = StageDirectory(sourcePath, expected, workspace, cancellationToken);
-			else if (Path.GetExtension(sourcePath).Equals(".zip", StringComparison.OrdinalIgnoreCase))
-				source = await StageArchiveAsync(sourcePath, expected, workspace, cancellationToken);
-			else
-				source = StageSingleFile(sourcePath, expected, workspace, cancellationToken);
-			if (source.Matched.Count == 0)
-				throw new InvalidDataException("No source files match the current WGS target paths.");
-
-			var mutations = expected
-				.Where(x => source.Matched.ContainsKey(x.Key))
-				.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
-				.Select(x => (PlannedWgsMutation)new PlannedReplacement(x.Value.Target, source.Matched[x.Key]))
-				.ToList();
-			var preview = expected
-				.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
-				.Select(x => new ImportPreviewEntry(
-					x.Key,
-					source.Matched.ContainsKey(x.Key) ? ImportPreviewStatus.Replace : ImportPreviewStatus.Keep))
-				.Concat(source.Ignored
-					.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
-					.Select(x => new ImportPreviewEntry(x, ImportPreviewStatus.Ignore)))
-				.ToList();
-			return new ImportPlan(
-				mutations,
-				new[]
-				{
-					"Close the game and Xbox app before continuing. Cloud synchronization may overwrite imported files.",
-					"A complete WGS backup will be created before any file is replaced."
-				},
-				preview);
-		}
-
-		private static Dictionary<string, MappedSaveEntry> BuildExpectedEntries(
-			IEnumerable<MappedSaveEntry> entries)
-		{
-			var result = new Dictionary<string, MappedSaveEntry>(StringComparer.OrdinalIgnoreCase);
-			foreach (var entry in entries)
+			using var source = SaveImportSource.Open(arguments.GetRequiredString(SourceKey), cancellationToken);
+			var matches = source.Match(entries, wrapped: false, out _);
+			if (matches.Count == 0 && !source.IsSingleFile)
 			{
-				var path = NormalizeLogicalPath(entry.OutputName);
-				if (!result.TryAdd(path, entry))
-					throw new InvalidDataException($"Duplicate mapped output path: {path}");
+				matches = source.Match(entries, wrapped: true, out var multipleRoots);
+				if (multipleRoots) throw new InvalidDataException(SaveImportSource.AmbiguousFolders);
 			}
-			return result;
+			if (matches.Count == 0 && (!arguments.GetBoolean("unmatched-review") || !source.Names.Any()))
+				throw new InvalidDataException(source.IsSingleFile
+					? $"Single source file does not match any WGS target path: {source.Names.Single()}"
+					: "No source files match the current WGS target paths.");
+			return await source.PrepareAsync(entries, matches, workspace, cancellationToken);
 		}
-
-		private static BatchSourceResult StageDirectory(
-			string sourcePath,
-			IReadOnlyDictionary<string, MappedSaveEntry> expected,
-			ITempWorkspace workspace,
-			CancellationToken cancellationToken)
-		{
-			var root = Path.GetFullPath(sourcePath).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-			var options = new EnumerationOptions
-			{
-				RecurseSubdirectories = true,
-				IgnoreInaccessible = false,
-				ReturnSpecialDirectories = false,
-				AttributesToSkip = FileAttributes.ReparsePoint
-			};
-			var matched = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-			var ignored = new List<string>();
-			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			var index = 0;
-			foreach (var sourceFile in Directory.EnumerateFiles(sourcePath, "*", options))
-			{
-				cancellationToken.ThrowIfCancellationRequested();
-				var fullPath = Path.GetFullPath(sourceFile);
-				if (!fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-					throw new InvalidDataException($"Batch source escapes the selected directory: {sourceFile}");
-				var logicalPath = NormalizeLogicalPath(Path.GetRelativePath(sourcePath, fullPath));
-				if (!seen.Add(logicalPath))
-					throw new InvalidDataException($"Duplicate batch source path: {logicalPath}");
-				if (!expected.ContainsKey(logicalPath))
-				{
-					ignored.Add(logicalPath);
-					continue;
-				}
-				var preparedPath = workspace.GetPath($"batch/{index++:D6}.bin");
-				File.Copy(fullPath, preparedPath, overwrite: false);
-				matched.Add(logicalPath, preparedPath);
-			}
-			return new BatchSourceResult(matched, ignored);
-		}
-
-		private static async Task<BatchSourceResult> StageArchiveAsync(
-			string sourcePath,
-			IReadOnlyDictionary<string, MappedSaveEntry> expected,
-			ITempWorkspace workspace,
-			CancellationToken cancellationToken)
-		{
-			var matched = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-			var ignored = new List<string>();
-			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			using var archive = ZipFile.OpenRead(sourcePath);
-			var index = 0;
-			foreach (var entry in archive.Entries)
-			{
-				cancellationToken.ThrowIfCancellationRequested();
-				if (string.IsNullOrEmpty(entry.Name)) continue;
-				var logicalPath = NormalizeLogicalPath(entry.FullName);
-				if (!seen.Add(logicalPath))
-					throw new InvalidDataException($"Duplicate batch source path: {logicalPath}");
-				if (!expected.ContainsKey(logicalPath))
-				{
-					ignored.Add(logicalPath);
-					continue;
-				}
-				var preparedPath = workspace.GetPath($"batch/{index++:D6}.bin");
-				await using var input = entry.Open();
-				await using var output = File.Create(preparedPath);
-				await input.CopyToAsync(output, cancellationToken);
-				matched.Add(logicalPath, preparedPath);
-			}
-			return new BatchSourceResult(matched, ignored);
-		}
-
-		private static BatchSourceResult StageSingleFile(
-			string sourcePath,
-			IReadOnlyDictionary<string, MappedSaveEntry> expected,
-			ITempWorkspace workspace,
-			CancellationToken cancellationToken)
-		{
-			cancellationToken.ThrowIfCancellationRequested();
-			var fullPath = Path.GetFullPath(sourcePath);
-			if (!File.Exists(fullPath)) throw new FileNotFoundException("Single source file was not found.", fullPath);
-			var sourceName = NormalizeLogicalPath(Path.GetFileName(fullPath));
-
-			var matches = expected.Keys
-				.Where(key => string.Equals(key, sourceName, StringComparison.OrdinalIgnoreCase))
-				.ToList();
-			if (matches.Count == 0)
-			{
-				matches = expected.Keys
-					.Where(key => string.Equals(
-						key.Split('/').Last(), sourceName, StringComparison.OrdinalIgnoreCase))
-					.ToList();
-			}
-			if (matches.Count == 0)
-				throw new InvalidDataException($"Single source file does not match any WGS target path: {sourceName}");
-			if (matches.Count > 1)
-				throw new InvalidDataException($"Single source file name is ambiguous across WGS target paths: {sourceName}");
-
-			var preparedPath = workspace.GetPath("batch/000000.bin");
-			File.Copy(fullPath, preparedPath, overwrite: false);
-			return new BatchSourceResult(
-				new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-				{
-					[matches[0]] = preparedPath
-				},
-				Array.Empty<string>());
-		}
-
-		private static string NormalizeLogicalPath(string path)
-		{
-			if (string.IsNullOrWhiteSpace(path) || Path.IsPathRooted(path))
-				throw new InvalidDataException($"Invalid batch source path: {path}");
-			var parts = path.Replace('\\', '/').Split('/');
-			if (parts.Length == 0 || parts.Any(x => string.IsNullOrWhiteSpace(x) || x == "." || x == ".."))
-				throw new InvalidDataException($"Invalid batch source path: {path}");
-			return string.Join('/', parts);
-		}
-
-		private sealed record BatchSourceResult(
-			IReadOnlyDictionary<string, string> Matched,
-			IReadOnlyList<string> Ignored);
 	}
 
 	private sealed class DeleteOperation : MutationOperation

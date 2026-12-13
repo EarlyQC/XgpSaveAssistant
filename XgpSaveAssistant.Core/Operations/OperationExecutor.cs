@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using XgpSaveAssistant.Core.Extensions;
-using XgpSaveAssistant.Core.Records;
 
 namespace XgpSaveAssistant.Core.Operations;
 
@@ -8,6 +7,20 @@ public sealed record OperationExecutionResult(
 	int AffectedFiles,
 	string? OutputPath = null,
 	string? BackupPath = null);
+
+public enum WriteOutcome { NotCommitted, RolledBack, RollbackIncomplete }
+
+// Keep exception types and messages compatible with existing CLI clients.
+public sealed record WriteFailure(WriteOutcome Outcome, string BackupPath)
+{
+	internal T Attach<T>(T error) where T : Exception
+	{
+		error.Data[typeof(WriteFailure)] = this;
+		return error;
+	}
+
+	public static WriteFailure? From(Exception error) => error.Data[typeof(WriteFailure)] as WriteFailure;
+}
 
 public sealed class OperationExecutor
 {
@@ -32,42 +45,81 @@ public sealed class OperationExecutor
 
 	public OperationExecutionResult ExecuteExport(ExportPlan plan, string? outputDirectory = null)
 	{
-		if (plan.Files.Count == 0) throw new InvalidOperationException("The export plan contains no files.");
+		var files = ValidateExportFiles(plan);
 		outputDirectory ??= Directory.GetCurrentDirectory();
 		Directory.CreateDirectory(outputDirectory);
 
 		var archiveName = Path.GetFileName(plan.SuggestedArchiveName);
-		if (string.IsNullOrWhiteSpace(archiveName)) throw new InvalidOperationException("Invalid archive name.");
+		if (string.IsNullOrWhiteSpace(archiveName) || archiveName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+			throw new InvalidOperationException("Invalid archive name.");
 		if (!archiveName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) archiveName += ".zip";
 		var archivePath = Path.Combine(outputDirectory, archiveName);
 		if (File.Exists(archivePath)) throw new IOException($"Output archive already exists: {archivePath}");
 
-		var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-		foreach (var artifact in plan.Files)
-		{
-			ValidateExportName(artifact.OutputName);
-			if (!names.Add(artifact.OutputName))
-				throw new InvalidOperationException($"Duplicate export path: {artifact.OutputName}");
-			if (!File.Exists(artifact.PreparedFile))
-				throw new FileNotFoundException("Prepared export file was not found.", artifact.PreparedFile);
-		}
-
+		var temporary = Path.Combine(outputDirectory, $".xgp-save-assistant-{Guid.NewGuid():N}.tmp");
 		try
 		{
-			using var zip = ZipFile.Open(archivePath, ZipArchiveMode.Create);
-			foreach (var artifact in plan.Files)
+			using (var zip = ZipFile.Open(temporary, ZipArchiveMode.Create))
 			{
-				var entryName = artifact.OutputName.Replace('\\', '/');
-				zip.CreateEntryFromFile(artifact.PreparedFile, entryName, CompressionLevel.Optimal);
+				foreach (var artifact in files)
+					zip.CreateEntryFromFile(artifact.PreparedFile, artifact.OutputName, CompressionLevel.Optimal);
 			}
+			File.Move(temporary, archivePath, overwrite: false);
+		}
+		finally
+		{
+			TryDelete(temporary);
+		}
+
+		return new OperationExecutionResult(files.Length, archivePath);
+	}
+
+	public void ExecuteExportFiles(ExportPlan plan, string newDirectory)
+	{
+		var files = ValidateExportFiles(plan);
+		var destination = Path.TrimEndingDirectorySeparator(Path.GetFullPath(newDirectory));
+		if (Directory.Exists(destination) || File.Exists(destination))
+			throw new IOException($"Export destination already exists: {destination}");
+		var parent = Path.GetDirectoryName(destination) ?? throw new IOException("Invalid export destination.");
+		var staging = Path.Combine(parent, $".xgp-save-assistant-{Guid.NewGuid():N}.stage");
+		Directory.CreateDirectory(staging);
+		try
+		{
+			foreach (var artifact in files)
+			{
+				var path = Path.Combine(staging, artifact.OutputName);
+				Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+				File.Copy(artifact.PreparedFile, path, overwrite: false);
+			}
+			Directory.Move(staging, destination);
 		}
 		catch
 		{
-			if (File.Exists(archivePath)) File.Delete(archivePath);
+			TryDeleteDirectory(staging);
 			throw;
 		}
+	}
 
-		return new OperationExecutionResult(plan.Files.Count, archivePath);
+	private static ExportArtifact[] ValidateExportFiles(ExportPlan plan)
+	{
+		var files = plan.Files.ToArray();
+		if (files.Length == 0) throw new InvalidOperationException("The export plan contains no files.");
+		var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		for (var i = 0; i < files.Length; i++)
+		{
+			var artifact = files[i];
+			var name = artifact.OutputName.Replace('\\', '/');
+			if (Path.IsPathRooted(name) || name.Split('/').Any(part =>
+				string.IsNullOrWhiteSpace(part) || part.EndsWith('.') || part.EndsWith(' ') ||
+				part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || part.Contains(':')))
+				throw new InvalidOperationException($"Invalid export path: {name}");
+			if (!names.Add(name))
+				throw new InvalidOperationException($"Duplicate export path: {name}");
+			if (!File.Exists(artifact.PreparedFile))
+				throw new FileNotFoundException("Prepared export file was not found.", artifact.PreparedFile);
+			files[i] = artifact with { OutputName = name };
+		}
+		return files;
 	}
 
 	public OperationExecutionResult ExecuteImport(GameSaveContext context, ImportPlan plan)
@@ -79,16 +131,16 @@ public sealed class OperationExecutor
 		if (plan.Mutations.Count > 1 && plan.Mutations.OfType<PlannedDeletion>().Any(x => x.DeleteContainerFolder))
 			throw new InvalidOperationException("Deleting an entire WGS container folder must be executed as a standalone operation.");
 
-		var (currentStorePackage, currentContainers) = _repository.ReadUserContainers(context.UserContainer.Dir);
-		if (!string.Equals(currentStorePackage, context.StorePackage, StringComparison.Ordinal))
-			throw new InvalidOperationException("The selected WGS store package changed while preparing the operation.");
-		var resolved = ResolveTargets(context.UserContainer, currentContainers, plan.Mutations);
-		ValidatePreparedFiles(resolved);
+		var index = Path.Combine(context.UserContainer.Dir, "containers.index");
+		var indexHash = ImportPlanGuard.HashFile(index);
+		var resolved = ResolveCurrent(context, plan);
+		var metadata = resolved.Select(x => x.MetadataPath).Distinct().ToDictionary(x => x, ImportPlanGuard.HashFile);
 
 		var backupPath = CreateBackup(context);
 		var transactionId = Guid.NewGuid().ToString("N");
 		var staged = new List<StagedMutation>();
 		var committed = new List<StagedMutation>();
+		var preserveEvidence = false;
 
 		try
 		{
@@ -101,44 +153,53 @@ public sealed class OperationExecutor
 					var rollbackDirectory = targetDirectory + $".xgp-save-assistant-{transactionId}.rollback";
 					if (Directory.Exists(rollbackDirectory))
 						throw new IOException($"Transaction directory already exists: {rollbackDirectory}");
-					staged.Add(new StagedMutation(item.Mutation, item.TargetPath, null, null, rollbackDirectory));
+					staged.Add(new StagedMutation(item, null, null, rollbackDirectory));
 					continue;
 				}
 
-				var rollbackPath = item.TargetPath + $".xgp-save-assistant-{transactionId}.rollback";
+				var prefix = item.TargetPath + $".xgp-save-assistant-{transactionId}";
+				var rollbackPath = prefix + ".rollback";
+				var stagedPath = item.SourcePath == null ? null : prefix + ".stage";
+				staged.Add(new StagedMutation(item, stagedPath, rollbackPath, null));
 				File.Copy(item.TargetPath, rollbackPath, overwrite: false);
-
-				string? stagedPath = null;
-				if (item.Mutation is PlannedReplacement replacement)
-				{
-					stagedPath = item.TargetPath + $".xgp-save-assistant-{transactionId}.stage";
-					staged.Add(new StagedMutation(item.Mutation, item.TargetPath, stagedPath, rollbackPath, null));
-					File.Copy(replacement.PreparedFile, stagedPath, overwrite: false);
-				}
-				else
-				{
-					staged.Add(new StagedMutation(item.Mutation, item.TargetPath, null, rollbackPath, null));
-				}
+				if (stagedPath != null) File.Copy(item.SourcePath!, stagedPath, overwrite: false);
 			}
 
 			for (var commitIndex = 0; commitIndex < staged.Count; commitIndex++)
 			{
 				var item = staged[commitIndex];
 				_beforeCommit?.Invoke(commitIndex);
-				switch (item.Mutation)
+				if (commitIndex == 0 && !resolved.SequenceEqual(ResolveCurrent(context, plan)))
+					throw ImportPlanGuard.StalePreview();
+
+				// Re-reading the entire repository after a deletion can no longer resolve
+				// the deleted payload. Check the mapping files and pending bytes directly.
+				var target = item.Target;
+				if (item.StagedPath != null && ImportPlanGuard.HashFile(item.StagedPath) != target.SourceHash)
+					throw ImportPlanGuard.StalePreview();
+				if (item.RollbackPath != null && ImportPlanGuard.HashFile(item.RollbackPath) != target.TargetHash)
+					throw ImportPlanGuard.StalePreview();
+				if (commitIndex > 0 && target.SourcePath != null && ImportPlanGuard.HashFile(target.SourcePath) != target.SourceHash)
+					throw ImportPlanGuard.StalePreview();
+				if (ImportPlanGuard.HashFile(target.TargetPath) != target.TargetHash ||
+					ImportPlanGuard.HashFile(index) != indexHash ||
+					ImportPlanGuard.HashFile(target.MetadataPath) != metadata[target.MetadataPath])
+					throw ImportPlanGuard.StalePreview();
+				target.ValidateFolderDeletion();
+				switch (target.Mutation)
 				{
 					case PlannedReplacement:
-						File.Move(item.StagedPath!, item.TargetPath, overwrite: true);
+						File.Move(item.StagedPath!, target.TargetPath, overwrite: true);
 						break;
 					case PlannedDeletion { DeleteContainerFolder: true }:
-						var targetDirectory = Path.GetDirectoryName(item.TargetPath)!;
+						var targetDirectory = Path.GetDirectoryName(target.TargetPath)!;
 						Directory.Move(targetDirectory, item.RollbackDirectory!);
 						break;
 					case PlannedDeletion:
-						File.Delete(item.TargetPath);
+						File.Delete(target.TargetPath);
 						break;
 					default:
-						throw new NotSupportedException($"Unsupported mutation: {item.Mutation.GetType().Name}");
+						throw new NotSupportedException($"Unsupported mutation: {target.Mutation.GetType().Name}");
 				}
 				committed.Add(item);
 			}
@@ -150,16 +211,7 @@ public sealed class OperationExecutor
 			{
 				try
 				{
-					if (item.RollbackDirectory != null && Directory.Exists(item.RollbackDirectory))
-					{
-						var targetDirectory = Path.GetDirectoryName(item.TargetPath)!;
-						if (Directory.Exists(targetDirectory)) Directory.Delete(targetDirectory, true);
-						Directory.Move(item.RollbackDirectory, targetDirectory);
-					}
-					else if (item.RollbackPath != null && File.Exists(item.RollbackPath))
-					{
-						File.Copy(item.RollbackPath, item.TargetPath, overwrite: true);
-					}
+					RollBack(item);
 				}
 				catch (Exception rollbackError)
 				{
@@ -168,68 +220,61 @@ public sealed class OperationExecutor
 			}
 
 			if (rollbackErrors.Count > 0)
-				throw new AggregateException("Import failed and one or more files could not be rolled back. Restore the WGS backup manually.", new[] { commitError }.Concat(rollbackErrors));
+			{
+				preserveEvidence = true;
+				throw new WriteFailure(WriteOutcome.RollbackIncomplete, backupPath).Attach(
+					new AggregateException($"Import failed and rollback was incomplete. Transaction files retained. WGS backup: {backupPath}",
+						new[] { commitError }.Concat(rollbackErrors)));
+			}
 
-			throw new InvalidOperationException("Import failed. Original WGS files were restored.", commitError);
+			var status = committed.Count == 0 ? "No changes were committed." : "Committed changes were rolled back.";
+			var outcome = committed.Count == 0 ? WriteOutcome.NotCommitted : WriteOutcome.RolledBack;
+			throw new WriteFailure(outcome, backupPath).Attach(
+				new InvalidOperationException($"Import failed. {status} {commitError.Message} WGS backup: {backupPath}", commitError));
 		}
 		finally
 		{
-			foreach (var item in staged)
+			if (!preserveEvidence)
 			{
-				TryDelete(item.StagedPath);
-				TryDelete(item.RollbackPath);
-				TryDeleteDirectory(item.RollbackDirectory);
+				foreach (var item in staged)
+				{
+					TryDelete(item.StagedPath);
+					TryDelete(item.RollbackPath);
+					TryDeleteDirectory(item.RollbackDirectory);
+				}
 			}
 		}
 
-		return new OperationExecutionResult(plan.Mutations.Count, BackupPath: backupPath);
+		return new OperationExecutionResult(committed.Count, BackupPath: backupPath);
 	}
 
-	private static List<ResolvedMutation> ResolveTargets(
-		UserContainerFolder userContainer,
-		IReadOnlyList<ContainerMetaFile> containers,
-		IReadOnlyList<PlannedWgsMutation> mutations)
+	private List<ResolvedMutation> ResolveCurrent(GameSaveContext context, ImportPlan plan)
 	{
-		var root = Path.GetFullPath(userContainer.Dir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-		var seen = new HashSet<WgsEntryKey>();
-		var result = new List<ResolvedMutation>();
+		var current = _repository.CreateGameSaveContext(context.Game, context.UserContainer);
+		if (!string.Equals(current.StorePackage, context.StorePackage, StringComparison.Ordinal))
+			throw new InvalidOperationException("The selected WGS store package changed while preparing the operation.");
+		return ImportPlanGuard.Validate(current, plan);
+	}
 
-		foreach (var mutation in mutations)
+	private static void RollBack(StagedMutation item)
+	{
+		var target = item.Target;
+		if (item.RollbackDirectory != null)
 		{
-			if (!seen.Add(mutation.Target))
-				throw new InvalidOperationException($"Duplicate WGS target: {mutation.Target.ContainerName}/{mutation.Target.FileName}");
-
-			var container = containers.SingleOrDefault(x => x.Name == mutation.Target.ContainerName)
-				?? throw new InvalidOperationException($"WGS container not found: {mutation.Target.ContainerName}");
-			var entry = container.Files.SingleOrDefault(x => x.Name == mutation.Target.FileName)
-				?? throw new InvalidOperationException($"WGS entry not found: {mutation.Target.ContainerName}/{mutation.Target.FileName}");
-			var targetPath = Path.GetFullPath(entry.Path);
-			if (!targetPath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-				throw new InvalidOperationException("Resolved WGS target is outside the selected user container.");
-			if (!File.Exists(targetPath)) throw new FileNotFoundException("Resolved WGS target is missing.", targetPath);
-
-			result.Add(new ResolvedMutation(mutation, targetPath));
+			// Move fails if the copy disappeared or another writer recreated the folder.
+			Directory.Move(item.RollbackDirectory, Path.GetDirectoryName(target.TargetPath)!);
+			return;
 		}
 
-		return result;
-	}
-
-	private static void ValidatePreparedFiles(IEnumerable<ResolvedMutation> mutations)
-	{
-		foreach (var item in mutations)
-		{
-			if (item.Mutation is PlannedReplacement replacement && !File.Exists(replacement.PreparedFile))
-				throw new FileNotFoundException("Prepared replacement file was not found.", replacement.PreparedFile);
-		}
-	}
-
-	private static void ValidateExportName(string name)
-	{
-		if (string.IsNullOrWhiteSpace(name) || Path.IsPathRooted(name))
-			throw new InvalidOperationException($"Invalid export path: {name}");
-		var parts = name.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-		if (parts.Length == 0 || parts.Any(x => x == ".." || x == "."))
-			throw new InvalidOperationException($"Invalid export path: {name}");
+		var copy = item.RollbackPath ?? throw new IOException("Missing WGS rollback path.");
+		if (ImportPlanGuard.HashFile(copy) != target.TargetHash)
+			throw new IOException($"WGS rollback copy changed: {copy}");
+		var overwrite = target.Mutation is PlannedReplacement && File.Exists(target.TargetPath);
+		if (overwrite && ImportPlanGuard.HashFile(target.TargetPath) != target.SourceHash)
+			throw new IOException($"WGS file changed after commit: {target.TargetPath}");
+		File.Copy(copy, target.TargetPath, overwrite);
+		if (ImportPlanGuard.HashFile(target.TargetPath) != target.TargetHash)
+			throw new IOException($"WGS rollback verification failed: {target.TargetPath}");
 	}
 
 	private string CreateBackup(GameSaveContext context)
@@ -270,10 +315,8 @@ public sealed class OperationExecutor
 		}
 	}
 
-	private sealed record ResolvedMutation(PlannedWgsMutation Mutation, string TargetPath);
 	private sealed record StagedMutation(
-		PlannedWgsMutation Mutation,
-		string TargetPath,
+		ResolvedMutation Target,
 		string? StagedPath,
 		string? RollbackPath,
 		string? RollbackDirectory);
