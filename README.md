@@ -2,16 +2,18 @@
 
 在 Windows 上导出、替换和恢复 Xbox PC 游戏的本地存档。可以先核对每个文件，再决定是否写入。**选择来源只生成预览，确认替换前不会改动游戏存档。**
 
-## 下载 v0.2.1
+## 下载 v0.2.2
+
+修复扫描游戏时因 Windows 拦截无关的链接目录而导致游戏库为空的问题。单个游戏或账户读取失败，不再中断其他游戏的检测。
 
 | Windows x64 | 适用场景 | 启动方式 |
 | --- | --- | --- |
-| [安装版 EXE](https://github.com/EarlyQC/XgpSaveAssistant/releases/download/v0.2.1/XgpSaveAssistant-0.2.1-Setup.exe) | 长期使用，可创建快捷方式 | 运行安装向导，选择安装目录 |
-| [便携版 ZIP](https://github.com/EarlyQC/XgpSaveAssistant/releases/download/v0.2.1/XgpSaveAssistant-0.2.1-win-x64.zip) | 免安装，或希望自己管理程序文件夹 | 完整解压，双击根目录的 `XgpSaveAssistant.exe` |
+| [安装版 EXE](https://github.com/EarlyQC/XgpSaveAssistant/releases/download/v0.2.2/XgpSaveAssistant-0.2.2-Setup.exe) | 长期使用，可创建快捷方式 | 运行安装向导，选择安装目录 |
+| [便携版 ZIP](https://github.com/EarlyQC/XgpSaveAssistant/releases/download/v0.2.2/XgpSaveAssistant-0.2.2-win-x64.zip) | 免安装，或希望自己管理程序文件夹 | 完整解压，双击根目录的 `XgpSaveAssistant.exe` |
 
 建议使用 Windows 10 2004（19041）或更高版本。两种版本功能一致，均包含运行环境。请勿只复制启动器。GitHub 自动生成的 Source code 是源码，不是便携版。
 
-**从 1.0.0 至 1.0.2 切换：** 此次版本号重新从 0.x 编排。旧版不会将 0.2.1 识别为升级，请手动下载。退出旧程序，先将原目录中的 `Backups` 单独复制到安全位置，再安装或解压新版。换了程序目录时不要丢弃旧备份。[查看迁移步骤](docs/使用说明.md#安装与换版)
+**从 1.0.0 至 1.0.2 切换：** 此次版本号重新从 0.x 编排。旧版不会将 0.2.2 识别为升级，请手动下载。退出旧程序，先将原目录中的 `Backups` 单独复制到安全位置，再安装或解压新版。换了程序目录时不要丢弃旧备份。[查看迁移步骤](docs/使用说明.md#安装与换版)
 
 ## 先选你要做的事
 

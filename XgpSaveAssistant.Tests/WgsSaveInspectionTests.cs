@@ -9,6 +9,75 @@ namespace XgpSaveAssistant.Tests;
 public sealed class WgsSaveInspectionTests
 {
 	[Fact]
+	public void DiscoveryIgnoresWgsNamesOutsideTheStandardPackageLayout()
+	{
+		using var fixture = new InspectionFixture();
+		fixture.CreateValidSave("Ready.Package");
+		var otherPackage = Path.Combine(fixture.Root, "Other.Package");
+		Directory.CreateDirectory(Path.Combine(otherPackage, "AC", "wgs"));
+		Directory.CreateDirectory(Path.Combine(otherPackage, "Cache", "Ready.Package", "SystemAppData", "wgs"));
+
+		var only = Assert.Single(fixture.CreateSource().InspectPackages());
+		Assert.Equal("Ready.Package", only.Package);
+		Assert.Equal(LocalSaveState.Available, only.State);
+	}
+
+	[Fact]
+	public void UnreadablePackageDoesNotBlockHealthyPackagesOrBecomeMissing()
+	{
+		using var fixture = new InspectionFixture();
+		var blocked = fixture.CreateSaveWithDistinctPayloads("Busy.Package", true, false);
+		fixture.CreateValidSave("Healthy.Package");
+		using var held = File.Open(Path.Combine(blocked, "containers.index"), FileMode.Open, FileAccess.Read, FileShare.None);
+
+		var states = fixture.CreateSource().InspectPackages().ToDictionary(i => i.Package, i => i.State);
+		Assert.Equal(LocalSaveState.Unreadable, states["Busy.Package"]);
+		Assert.Equal(LocalSaveState.Available, states["Healthy.Package"]);
+		held.Dispose();
+		Assert.Equal(2, fixture.CreateSource().EnumeratePackageNames().Count());
+	}
+
+	[Fact]
+	public void UnreadableDirectoryIsIsolatedToTheAffectedGame()
+	{
+		using var fixture = new InspectionFixture();
+		var bad = Directory.CreateDirectory(Path.Combine(fixture.Root, "Blocked.Package"));
+		File.WriteAllText(Path.Combine(bad.FullName, "SystemAppData"), "not a directory");
+		fixture.CreateValidSave("Ready.Package");
+
+		var states = fixture.CreateSource().InspectPackages().ToDictionary(i => i.Package, i => i.State);
+		Assert.Equal(LocalSaveState.Unreadable, states["Blocked.Package"]);
+		Assert.Equal(LocalSaveState.Available, states["Ready.Package"]);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void TruncatedGuidOrInvalidLengthDoesNotAbortDiscovery(bool truncateGuid)
+	{
+		using var fixture = new InspectionFixture();
+		var broken = fixture.CreateSaveWithDistinctPayloads("Broken.Package", true, false);
+		using (var index = File.OpenWrite(Path.Combine(broken, "containers.index")))
+		{
+			if (truncateGuid) index.SetLength(index.Length - 24 - 1);
+			else
+			{
+				index.Position = 8;
+				index.Write(BitConverter.GetBytes(int.MaxValue));
+			}
+		}
+		fixture.CreateValidSave("Ready.Package");
+		var source = fixture.CreateSource();
+		var states = source.InspectPackages().ToDictionary(i => i.Package, i => i.State);
+		Assert.Equal(LocalSaveState.Invalid, states["Broken.Package"]);
+		Assert.Equal(LocalSaveState.Available, states["Ready.Package"]);
+
+		Directory.Move(broken, Path.Combine(Path.GetDirectoryName(broken)!, "0000000000000002_0000000000000002"));
+		fixture.CreateValidSave("Broken.Package");
+		Assert.All(source.InspectPackages(), item => Assert.Equal(LocalSaveState.Available, item.State));
+	}
+
+	[Fact]
 	public void EmptyCompatibilityDirectory_IsNotReportedAsSave()
 	{
 		using var fixture = new InspectionFixture();
@@ -87,6 +156,7 @@ public sealed class WgsSaveInspectionTests
 	{
 		private readonly string _root = Path.Combine(
 			Path.GetTempPath(), "XgpSaveAssistant.Tests", Guid.NewGuid().ToString("N"));
+		public string Root => _root;
 
 		public string CreateWgs(string package) => Directory.CreateDirectory(
 			Path.Combine(_root, package, "SystemAppData", "wgs")).FullName;

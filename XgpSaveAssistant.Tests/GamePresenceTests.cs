@@ -75,8 +75,11 @@ public sealed class GamePresenceTests
 		Assert.True(item.HasLocalSave);
 	}
 
-	[Fact]
-	public void Merge_DoesNotLetCompatibilityWgsOverridePgsSave()
+	[Theory]
+	[InlineData(LocalSaveState.Missing)]
+	[InlineData(LocalSaveState.Invalid)]
+	[InlineData(LocalSaveState.Unreadable)]
+	public void Merge_DoesNotLetCompatibilityWgsOverridePgsSave(LocalSaveState state)
 	{
 		var pgs = new GameInfo(
 			"PGS Game",
@@ -90,7 +93,7 @@ public sealed class GamePresenceTests
 			new[] { pgs },
 			new[] { pgs },
 			new[] { new InstalledGamePackage("PGS.Package", "PGS Game") },
-			new[] { new LocalSaveInspection("PGS.Package", LocalSaveState.Missing) });
+			new[] { new LocalSaveInspection("PGS.Package", state) });
 
 		Assert.True(Assert.Single(result).HasLocalSave);
 	}

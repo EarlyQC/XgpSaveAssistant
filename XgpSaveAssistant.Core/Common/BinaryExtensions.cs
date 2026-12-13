@@ -25,7 +25,11 @@ namespace XgpSaveAssistant.Core.Extensions
         public static string ReadUtf16(this BinaryReader reader, int? length = null)
         {
             int count = length ?? reader.ReadInt32();
+            if (count < 0 || count > int.MaxValue / 2 ||
+                (reader.BaseStream.CanSeek && count > (reader.BaseStream.Length - reader.BaseStream.Position) / 2))
+                throw new InvalidDataException("Invalid WGS string length.");
             var bytes = reader.ReadBytes(count * 2);
+            if (bytes.Length != count * 2) throw new EndOfStreamException("Truncated WGS string.");
             return Encoding.Unicode.GetString(bytes).TrimEnd('\0');
         }
 

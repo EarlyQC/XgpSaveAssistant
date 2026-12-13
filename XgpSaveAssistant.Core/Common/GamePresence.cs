@@ -15,7 +15,8 @@ public enum LocalSaveState
 {
 	Missing,
 	Available,
-	Invalid
+	Invalid,
+	Unreadable
 }
 
 public sealed record LocalSaveInspection(

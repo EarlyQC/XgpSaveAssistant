@@ -1,15 +1,17 @@
-XGP Save Assistant v0.2.1
+XGP Save Assistant v0.2.2
 Windows x64 | Installer and portable editions
 
 Get started
 Installer: run the Setup executable and choose the installation folder and optional shortcuts.
 Portable: extract the entire ZIP. Start XgpSaveAssistant.exe in the root folder. Keep App intact.
-Coming from 1.0.x? The release numbering has changed. Exit the old version, copy Backups to a safe location, then download and install or extract 0.2.1 manually. Preserve the original backup structure if moving folders. Do not overwrite backups.
+Coming from 1.0.x? The release numbering has changed. Exit the old version, copy Backups to a safe location, then download and install or extract 0.2.2 manually. Preserve the original backup structure if moving folders. Do not overwrite backups.
 
 Find a save
 1. Save once in the Xbox PC game. Wait for sync, then exit the game and Xbox app.
 2. Choose a game in the library or search box. Check the account at the top right. Select the correct location if several are available.
 3. Refresh if no save appears. You can add a WGS root or an account folder containing containers.index.
+If a save is inaccessible, close the game, wait for sync and refresh. Do not delete saves or change system permissions.
+To stay portable, extract the new ZIP separately and keep your backups. In-app updates use the installer.
 The assistant manages local files, not cloud-only progress. PGS is read-only and supports export only.
 
 Export or move to another PC

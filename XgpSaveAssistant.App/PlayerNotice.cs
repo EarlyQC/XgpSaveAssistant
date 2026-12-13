@@ -67,6 +67,10 @@ internal sealed record PlayerNotice(string Summary, string Impact, string Action
 
 		PlayerNotice Describe()
 		{
+			if ((task is NoticeTask.Scan or NoticeTask.Read) && cause.HResult == unchecked((int)0x800701C0))
+				return Hint("Windows 阻止了对链接目录的访问。", "Windows blocked access to a linked folder.",
+					L("退出游戏后重新扫描。若仍失败，请提供下方排查信息。无需删除存档或修改系统权限。",
+						"Close the game and rescan. If this persists, share the diagnostics below. Do not delete saves or change system permissions."), diagnostic: true);
 			if (cause is UnauthorizedAccessException || cause.HResult == unchecked((int)0x80070005))
 				return Hint("没有权限访问所需的文件或目录。", "Access to a required file or folder was denied.",
 					export ? L("确认来源可以读取，并改用有写入权限的文件夹，例如“文档”。", "Check source access and export to a writable folder such as Documents.")

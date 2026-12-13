@@ -178,8 +178,7 @@ public static class BackupLibrary
 		}
 	}
 
-	// The shared parser trusts string lengths, accepts truncated final padding and
-	// skips missing slots. Check bounds before letting it allocate or resolve blobs.
+	// Backups also require complete padding, bounded metadata and all slots present.
 	private static int ValidateIndex(BinaryReader reader, string package)
 	{
 		var stream = reader.BaseStream;

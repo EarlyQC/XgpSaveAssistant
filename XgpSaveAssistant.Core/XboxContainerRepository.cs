@@ -33,12 +33,37 @@ namespace XgpSaveAssistant.Core
 
 		public List<UserContainerFolder> FindUserContainers(string pkg)
 		{
-			var baseDir = GetWgsPath(pkg);
-			return InnerFindUserContainers(OverrideWgsPath ?? baseDir);
+			if (OverrideWgsPath != null) return InnerFindUserContainers(OverrideWgsPath);
+			if (!IsLocalDirectory(PackagesRoot) || !HasLocalWgsDirectory(pkg)) return new();
+			return InnerFindUserContainers(GetWgsPath(pkg));
 		}
 
 		public string GetWgsPath(string pkg) =>
 			Path.Combine(PackagesRoot, pkg, "SystemAppData", "wgs");
+
+		internal bool HasLocalWgsDirectory(string package)
+		{
+			var folder = Path.Combine(PackagesRoot, package);
+			return IsLocalDirectory(folder) && IsLocalDirectory(Path.Combine(folder, "SystemAppData"))
+				&& IsLocalDirectory(GetWgsPath(package));
+		}
+
+		// Exists() hides access failures. Check each component before looking beneath it.
+		private static bool IsLocalEntry(string path, bool directory)
+		{
+			FileAttributes attributes;
+			try { attributes = File.GetAttributes(path); }
+			catch (FileNotFoundException) { return false; }
+			catch (DirectoryNotFoundException) { return false; }
+			if ((attributes & FileAttributes.ReparsePoint) != 0)
+				throw new UnauthorizedAccessException($"Skipped a linked WGS path: {path}");
+			if (((attributes & FileAttributes.Directory) != 0) != directory)
+				throw new IOException($"Unexpected WGS path type: {path}");
+			return true;
+		}
+
+		internal static bool IsLocalDirectory(string path) => IsLocalEntry(path, directory: true);
+		private static bool IsLocalFile(string path) => IsLocalEntry(path, directory: false);
 
 		public List<UserContainerFolder> FindUserContainersAtPath(string wgsPath) =>
 			InnerFindUserContainers(Path.GetFullPath(wgsPath));
@@ -61,6 +86,8 @@ namespace XgpSaveAssistant.Core
 		{
 			// parse file structure info from container index content
 			var idxPath = Path.Combine(userWgsDir, "containers.index");
+			if (!IsLocalDirectory(userWgsDir) || !IsLocalFile(idxPath))
+				throw new FileNotFoundException("The WGS index is missing.", idxPath);
 			var idxModel = ContainerIndexBinaryStructure.Parse(idxPath);
 			var storePkg = idxModel.StorePackage.Split('!')[0];
 			var containers = new List<ContainerMetaFile>();
@@ -76,7 +103,7 @@ namespace XgpSaveAssistant.Core
 
 				// container blob file is named 'container.{slot.ContainerNum}'
 				var blobPath = Path.Combine(containerFolder, $"container.{slot.ContainerNum}");
-				if (!File.Exists(blobPath))
+				if (!IsLocalDirectory(containerFolder) || !IsLocalFile(blobPath))
 				{
 					Console.WriteLine($"!! Missing container for slot {slot.Name1}");
 					continue;
@@ -100,21 +127,34 @@ namespace XgpSaveAssistant.Core
 		}
 
 		#region PRIVATE
-		private List<UserContainerFolder> InnerFindUserContainers(string baseDir)
-		{
-			if (!Directory.Exists(baseDir)) return new();
-			var dirs = Directory.GetDirectories(baseDir)
+		internal static IEnumerable<string> AccountDirectories(string baseDir) =>
+			Directory.EnumerateDirectories(baseDir)
 				.Where(d => !Path.GetFileName(d).Equals("t", StringComparison.OrdinalIgnoreCase))
-				.Where(d => !Path.GetFileName(d).Contains("backup", StringComparison.OrdinalIgnoreCase))
-				.Where(d => Path.GetFileName(d).Split('_').Length == 2)
-				.Where(d => File.Exists(Path.Combine(d, "containers.index")));
+				.Where(d => !Path.GetFileName(d).Contains("backup", StringComparison.OrdinalIgnoreCase));
+
+		internal static UserContainerFolder? GetAccount(string directory)
+		{
+			var parts = Path.GetFileName(directory).Split('_');
+			if (parts.Length != 2 || !ulong.TryParse(parts[0], System.Globalization.NumberStyles.HexNumber, null, out _))
+				return null;
+			return IsLocalDirectory(directory) && IsLocalFile(Path.Combine(directory, "containers.index"))
+				? new UserContainerFolder(parts[0], directory) : null;
+		}
+
+		private static List<UserContainerFolder> InnerFindUserContainers(string baseDir)
+		{
 			var result = new List<UserContainerFolder>();
-			foreach (var d in dirs)
+			if (!IsLocalDirectory(baseDir)) return result;
+			foreach (var directory in AccountDirectories(baseDir))
 			{
-				var parts = Path.GetFileName(d).Split('_', 2);
-				if (!ulong.TryParse(parts[0], System.Globalization.NumberStyles.HexNumber, null, out _))
-					continue;
-				result.Add(new(parts[0], d));
+				try
+				{
+					if (GetAccount(directory) is { } account) result.Add(account);
+				}
+				catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+				{
+					// Skip just this account, as in the package scan.
+				}
 			}
 			return result;
 		}
@@ -145,8 +185,8 @@ namespace XgpSaveAssistant.Core
 				string path1 = Path.Combine(containerFolder, g1.ToString("N").ToUpper());
 				string path2 = Path.Combine(containerFolder, g2.ToString("N").ToUpper());
 
-				var path1Exists = File.Exists(path1);
-				var path2Exists = File.Exists(path2);
+				var path1Exists = IsLocalFile(path1);
+				var path2Exists = g1 == g2 ? path1Exists : IsLocalFile(path2);
 				string chosen;
 				if (g1 == g2 && path1Exists)
 					chosen = path1;

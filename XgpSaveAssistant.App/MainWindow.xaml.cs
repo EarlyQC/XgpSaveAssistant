@@ -441,7 +441,7 @@ public sealed partial class MainWindow : Window
 
 			var result = await Task.Run(() =>
 			{
-			var catalog = GameCatalog.ReadEffectiveGameCatalog(AppLanguage.Culture);
+				var catalog = GameCatalog.ReadEffectiveGameCatalog(AppLanguage.Culture);
 				var registered = catalog.Games;
 				var packageNames = InstalledPackageNameCatalog.Load();
 				var inspections = _sources.Wgs.InspectPackages();
@@ -482,7 +482,11 @@ public sealed partial class MainWindow : Window
 		}
 		catch (Exception ex)
 		{
+			_allGames.Clear();
+			RefreshGameList();
+			SetStatus(AppLanguage.C("扫描游戏失败"));
 			ShowError(AppLanguage.C("扫描游戏失败"), ex, NoticeTask.Scan);
+			return;
 		}
 		finally
 		{
@@ -753,11 +757,28 @@ public sealed partial class MainWindow : Window
 			Workspace.Visibility = Visibility.Visible;
 			EmptyState.Visibility = Visibility.Collapsed;
 			SetAccounts(new(), null);
-			TargetCountText.Text = item.HasLocalSave ? AppLanguage.C("正在读取本地存档") : AppLanguage.C("未发现本地存档");
+			TargetCountText.Text = item.SaveState switch
+			{
+				LocalSaveState.Available => AppLanguage.C("正在读取本地存档"),
+				LocalSaveState.Missing => AppLanguage.C("未发现本地存档"),
+				_ => item.SummaryStatusLabel
+			};
 
 			if (!item.HasLocalSave)
 			{
 				PreviewHint.Text = AppLanguage.C("尚未发现可用存档");
+				if (item.SaveState == LocalSaveState.Unreadable)
+				{
+					PreviewHint.Text = item.SummaryStatusLabel;
+					ShowWarning(item.SummaryStatusLabel, new(
+						L("助手无法访问这个游戏的存档目录或文件。", "The save folder or files for this game could not be accessed."),
+						L("存档未改动，其他游戏仍可使用。", "Saves are unchanged. Other games remain available."),
+						L("退出游戏，等待 Xbox 同步完成后刷新。若仍无法读取，请确认当前账户可访问原存档目录。不要删除存档或更改系统权限。",
+							"Close the game, wait for Xbox sync and refresh. If this persists, check that your account can access the original save folder. Do not delete saves or change system permissions.")),
+						NoticeTask.Read, saveRisk: true);
+					SetStatus(item.SummaryStatusLabel);
+					return;
+				}
 				if (item.SaveState == LocalSaveState.Invalid)
 				{
 					ShowWarning(AppLanguage.C("存档结构异常"), new(
@@ -1673,6 +1694,7 @@ public sealed partial class MainWindow : Window
 		{
 			get
 			{
+				if (SaveState == LocalSaveState.Unreadable) return L("无法读取存档", "Save inaccessible");
 				if (SaveState == LocalSaveState.Invalid) return AppLanguage.C("存档异常");
 				if (!HasLocalSave) return AppLanguage.C("未发现存档");
 				if (string.Equals(Game.SupportStatus, GameSupportStatuses.Unsupported, StringComparison.OrdinalIgnoreCase))
@@ -1693,6 +1715,7 @@ public sealed partial class MainWindow : Window
 				var save = SaveState switch
 				{
 					LocalSaveState.Available => AppLanguage.C("已有存档"),
+					LocalSaveState.Unreadable => SummaryStatusLabel,
 					LocalSaveState.Invalid => AppLanguage.C("存档异常"),
 					_ => AppLanguage.C("未生成存档")
 				};

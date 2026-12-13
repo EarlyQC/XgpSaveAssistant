@@ -9,6 +9,18 @@ public class PlayerNoticeTests
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
+	public void BlockedMountExplainsScanFailureWithoutSuggestingPermissionChanges(bool chinese)
+	{
+		var error = new IOException("AC", unchecked((int)0x800701C0));
+		var notice = PlayerNotice.Failure(NoticeTask.Scan, error, chinese);
+		Assert.Contains(chinese ? "链接目录" : "linked folder", notice.Summary);
+		Assert.Contains(chinese ? "重新扫描" : "rescan", notice.Action);
+		Assert.Contains("0x800701C0", notice.Diagnostic);
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
 	public void UnknownFailuresExplainLimitsAndKeepDetails(bool chinese)
 	{
 		foreach (var task in Enum.GetValues<NoticeTask>())
