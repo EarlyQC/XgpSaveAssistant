@@ -7,9 +7,9 @@ using System.Runtime.InteropServices;
 [assembly: System.Reflection.AssemblyTitle("XGP 存档助手")]
 [assembly: System.Reflection.AssemblyDescription("XGP 存档助手")]
 [assembly: System.Reflection.AssemblyProduct("XGP 存档助手")]
-[assembly: System.Reflection.AssemblyVersion("0.2.2.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.2.2.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("0.2.2")]
+[assembly: System.Reflection.AssemblyVersion("0.2.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.2.3.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.2.3")]
 
 internal static class PortableLauncher
 {

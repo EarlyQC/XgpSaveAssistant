@@ -115,8 +115,9 @@ Name: "startmenuicon"; Description: "{cm:CreateStartMenuIcon}"; GroupDescription
 Source: "{#PortableDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.cs,*.manifest"
 
 [Icons]
-Name: "{autodesktop}\XGP 存档助手"; Filename: "{app}\XgpSaveAssistant.exe"; WorkingDir: "{app}"; IconFilename: "{app}\App\app.ico"; Tasks: desktopicon
-Name: "{userprograms}\XGP 存档助手"; Filename: "{app}\XgpSaveAssistant.exe"; WorkingDir: "{app}"; IconFilename: "{app}\App\app.ico"; Tasks: startmenuicon
+; Use the launcher's embedded icon so Explorer does not reuse the old app.ico cache entry.
+Name: "{autodesktop}\XGP 存档助手"; Filename: "{app}\XgpSaveAssistant.exe"; WorkingDir: "{app}"; IconFilename: "{app}\XgpSaveAssistant.exe"; IconIndex: 0; Tasks: desktopicon
+Name: "{userprograms}\XGP 存档助手"; Filename: "{app}\XgpSaveAssistant.exe"; WorkingDir: "{app}"; IconFilename: "{app}\XgpSaveAssistant.exe"; IconIndex: 0; Tasks: startmenuicon
 
 [Run]
 Filename: "{app}\XgpSaveAssistant.exe"; Description: "{cm:LaunchProgram}"; Flags: nowait postinstall skipifsilent

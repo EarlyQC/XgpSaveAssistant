@@ -2,16 +2,16 @@
 
 在 Windows 上导出、替换和恢复 Xbox PC 游戏的本地存档。可以先核对每个文件，再决定是否写入。**选择来源只生成预览，确认替换前不会改动游戏存档。**
 
-## 下载 v0.2.2
+## 下载 v0.2.3
 
-启动时自动检查更新。发现可下载的新版本时，窗口右下角会显示版本号和本次改动，可选择“立即下载”或“稍后提醒”。本版也修复了扫描游戏时因个别目录无法访问而导致游戏库为空的问题。
+修复安装后桌面和开始菜单快捷方式仍显示旧图标的问题。安装程序现在直接使用启动器内置的蓝色交换图标。
 
-**已安装早先的 v0.2.2？** 本次发布沿用同一版本号，请从下方手动下载一次。安装后，出现更高版本时才会弹出提示。
+**从 v0.2.2 升级：** 在启动提醒中选择“立即下载”，或从左下角“更多”检查更新。要保持免安装，请下载便携版 ZIP 并另行解压，保留原有的 `Backups`。
 
 | Windows x64 | 适用场景 | 启动方式 |
 | --- | --- | --- |
-| [安装版 EXE](https://github.com/EarlyQC/XgpSaveAssistant/releases/download/v0.2.2/XgpSaveAssistant-0.2.2-Setup.exe) | 长期使用，可创建快捷方式 | 运行安装向导，选择安装目录 |
-| [便携版 ZIP](https://github.com/EarlyQC/XgpSaveAssistant/releases/download/v0.2.2/XgpSaveAssistant-0.2.2-win-x64.zip) | 免安装，或希望自己管理程序文件夹 | 完整解压，双击根目录的 `XgpSaveAssistant.exe` |
+| [安装版 EXE](https://github.com/EarlyQC/XgpSaveAssistant/releases/download/v0.2.3/XgpSaveAssistant-0.2.3-Setup.exe) | 长期使用，可创建快捷方式 | 运行安装向导，选择安装目录 |
+| [便携版 ZIP](https://github.com/EarlyQC/XgpSaveAssistant/releases/download/v0.2.3/XgpSaveAssistant-0.2.3-win-x64.zip) | 免安装，或希望自己管理程序文件夹 | 完整解压，双击根目录的 `XgpSaveAssistant.exe` |
 
 建议使用 Windows 10 2004（19041）或更高版本。两种版本功能一致，均包含运行环境。请勿只复制启动器。GitHub 自动生成的 Source code 是源码，不是便携版。
 

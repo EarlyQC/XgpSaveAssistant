@@ -1,8 +1,9 @@
-XGP Save Assistant v0.2.2
+XGP Save Assistant v0.2.3
 Windows x64 | Installer and portable editions
 
 Get started
 Installer: run the Setup executable and choose the installation folder and optional shortcuts.
+If a shortcut still shows the old icon, run Setup again and select that shortcut.
 Portable: extract the entire ZIP. Start XgpSaveAssistant.exe in the root folder. Keep App intact.
 
 Find a save
