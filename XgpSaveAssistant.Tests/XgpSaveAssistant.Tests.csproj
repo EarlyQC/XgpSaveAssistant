@@ -15,6 +15,9 @@
 		<ProjectReference Include="..\XgpSaveAssistant.Cli\XgpSaveAssistant.Cli.csproj" />
 		<Compile Include="..\XgpSaveAssistant.App\PlayerNotice.cs" Link="PlayerNotice.cs" />
 		<Compile Include="..\XgpSaveAssistant.App\ReleaseNotes.cs" Link="ReleaseNotes.cs" />
+		<Compile Include="..\XgpSaveAssistant.App\UpdateService.cs" Link="UpdateService.cs" />
+		<Compile Include="..\XgpSaveAssistant.App\UpdateCatalog.cs" Link="UpdateCatalog.cs" />
+		<Compile Include="..\XgpSaveAssistant.App\UpdateDownload.cs" Link="UpdateDownload.cs" />
 
 		<Content Include="FilesToCheck\**\*">
 			<CopyToOutputDirectory>Always</CopyToOutputDirectory>

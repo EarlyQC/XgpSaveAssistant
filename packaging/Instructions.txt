@@ -1,4 +1,4 @@
-XGP Save Assistant v0.2.3
+XGP Save Assistant v0.2.4
 Windows x64 | Installer and portable editions
 
 Get started
@@ -38,4 +38,6 @@ Files and updates
 Automatic backups are stored in Backups under the app root. Verification settings and history stay in %LOCALAPPDATA%\XgpSaveAssistant.
 When an update is available at startup, the bottom-right card shows the version and release notes. Choose Download now or Remind me later. Use More to check manually or restart and install a downloaded update.
 Never run multiple versions together. Share only the original release packages.
+Downloads prefer Gitee for matching releases, fall back to GitHub, and resume where supported. Installation requires a matching SHA-256.
+Gitee: https://gitee.com/qc0109/XgpSaveAssistant/releases
 Releases: https://github.com/EarlyQC/XgpSaveAssistant/releases

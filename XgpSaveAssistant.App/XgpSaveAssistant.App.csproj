@@ -8,10 +8,10 @@
     <AssemblyTitle>XGP 存档助手</AssemblyTitle>
     <Product>XGP 存档助手</Product>
     <Description>XGP 存档助手</Description>
-    <Version Condition="'$(VersionOverride)' == ''">0.2.3</Version>
-    <AssemblyVersion Condition="'$(VersionOverride)' == ''">0.2.3.0</AssemblyVersion>
-    <FileVersion Condition="'$(VersionOverride)' == ''">0.2.3.0</FileVersion>
-    <InformationalVersion Condition="'$(VersionOverride)' == ''">0.2.3</InformationalVersion>
+    <Version Condition="'$(VersionOverride)' == ''">0.2.4</Version>
+    <AssemblyVersion Condition="'$(VersionOverride)' == ''">0.2.4.0</AssemblyVersion>
+    <FileVersion Condition="'$(VersionOverride)' == ''">0.2.4.0</FileVersion>
+    <InformationalVersion Condition="'$(VersionOverride)' == ''">0.2.4</InformationalVersion>
     <Version Condition="'$(VersionOverride)' != ''">$(VersionOverride)</Version>
     <AssemblyVersion Condition="'$(VersionOverride)' != ''">$(VersionOverride).0</AssemblyVersion>
     <FileVersion Condition="'$(VersionOverride)' != ''">$(VersionOverride).0</FileVersion>

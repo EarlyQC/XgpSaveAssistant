@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 
 internal static class XgpSaveAssistantUpdater
@@ -15,6 +16,7 @@ internal static class XgpSaveAssistantUpdater
             string installer = GetString(args, "--installer");
             string application = GetString(args, "--application");
             string language = GetString(args, "--language");
+            string expectedHash = GetString(args, "--sha256");
             // This helper is an internal update entry point. A direct double-click should do nothing.
             if (waitPid <= 0 || string.IsNullOrWhiteSpace(installer) || string.IsNullOrWhiteSpace(application)) return 0;
             // The installer replaces the updater too. Run a temporary copy so the updater itself is not locked.
@@ -27,7 +29,18 @@ internal static class XgpSaveAssistantUpdater
             if (!File.Exists(installer)) throw new FileNotFoundException("更新包不存在。", installer);
             string installRoot = Path.GetDirectoryName(Path.GetFullPath(application)) ?? AppDomain.CurrentDomain.BaseDirectory;
             ProcessStartInfo startInfo = new ProcessStartInfo { FileName = installer, Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /DIR=" + Quote(installRoot) + " /NORESTART", UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(installer) ?? AppDomain.CurrentDomain.BaseDirectory };
-            Process startedProcess = Process.Start(startInfo);
+            Process startedProcess;
+            using (var stream = File.OpenRead(installer))
+            using (var sha256 = SHA256.Create())
+            {
+                string hash = BitConverter.ToString(sha256.ComputeHash(stream)).Replace("-", "");
+                if (!hash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    ShowError(language, "安装包校验失败，已停止更新。", "Installer verification failed. Update stopped.");
+                    return 1;
+                }
+                startedProcess = Process.Start(startInfo);
+            }
             if (startedProcess == null) throw new InvalidOperationException("无法启动更新安装器。");
             using (Process process = startedProcess)
             {

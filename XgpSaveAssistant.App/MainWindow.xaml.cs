@@ -307,7 +307,8 @@ public sealed partial class MainWindow : Window
 			if (_windowClosed) return;
 			var current = UpdateService.CurrentVersion;
 			var update = release != null && ReleaseVersionPolicy.IsUpgrade(current, release.Version) ? release : null;
-			if (_availableUpdate != update)
+			if (_availableUpdate?.Version != update?.Version ||
+				!string.Equals(_availableUpdate?.Sha256, update?.Sha256, StringComparison.OrdinalIgnoreCase))
 			{
 				_downloadedInstallerPath = null;
 				_updateFailed = false;
@@ -374,7 +375,7 @@ public sealed partial class MainWindow : Window
 					L($"确认重启并安装 {update.VersionText}？", $"Restart and install {update.VersionText}?"),
 					AppLanguage.T("Restart now"))) return;
 				if (!_busy && !_windowClosed && ReferenceEquals(_availableUpdate, update))
-					_updateService.LaunchUpdater(update, installer);
+					_updateService.LaunchUpdater(update, installer, AppLanguage.Language);
 			}
 			catch (Exception ex) { ShowUpdateError(ex); }
 			return;
