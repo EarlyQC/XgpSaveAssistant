@@ -27,9 +27,11 @@
     <SelfContained>true</SelfContained>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <GiteeRepository>qc0109/XgpSaveAssistant</GiteeRepository>
   </PropertyGroup>
 
   <ItemGroup>
+    <AssemblyMetadata Include="GiteeRepository" Value="$(GiteeRepository)" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260709004" />
     <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="1.8.25122902" />
     <ProjectReference Include="..\XgpSaveAssistant.Core\XgpSaveAssistant.Core.csproj" />

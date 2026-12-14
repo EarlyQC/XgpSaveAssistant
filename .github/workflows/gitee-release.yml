@@ -1,0 +1,47 @@
+name: Sync release to Gitee
+
+on:
+  # Bootstrap and recheck the latest release when the sync implementation changes.
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/gitee-release.yml
+      - packaging/Sync-GiteeRelease.ps1
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published GitHub tag, e.g. v0.2.3
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitee-release
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'EarlyQC/XgpSaveAssistant' && !github.event.release.prerelease && (github.event_name == 'release' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify both GitHub artifacts, sync tag and verify Gitee downloads
+        shell: pwsh
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          if (!$env:RELEASE_TAG) {
+            $latest = Invoke-RestMethod 'https://api.github.com/repos/EarlyQC/XgpSaveAssistant/releases/latest'
+            $env:RELEASE_TAG = $latest.tag_name
+          }
+          ./packaging/Sync-GiteeRelease.ps1 -Tag $env:RELEASE_TAG -Publish
