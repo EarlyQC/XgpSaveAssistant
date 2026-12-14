@@ -102,7 +102,7 @@ $stage = 'resolve the published Git tag'
 $commit = git -C $root rev-parse --verify "refs/tags/$Tag^{commit}"
 if ($LASTEXITCODE -or $commit -notmatch '^[a-f0-9]{40}$') { throw 'Fetch the published tag first.' }
 $version = $Tag.Substring(1)
-$files = @("XgpSaveAssistant-$version-win-x64.zip", "XgpSaveAssistant-$version-Setup.exe")
+$files = @("XgpSaveAssistant-$version-Setup.exe", "XgpSaveAssistant-$version-win-x64.zip")
 $assets = @{}
 $paths = @{}
 $folder = Join-Path ([IO.Path]::GetTempPath()) ("xgp-release-" + [guid]::NewGuid().ToString('N'))
@@ -141,7 +141,7 @@ try {
         return
     }
 
-    if ($null -ne $release -and $release.body.ReplaceLineEndings() -cne $source.body.ReplaceLineEndings()) {
+    if ($null -ne $release -and $release.body.TrimEnd().ReplaceLineEndings() -cne $source.body.TrimEnd().ReplaceLineEndings()) {
         throw 'Existing Gitee release notes differ; refusing to overwrite.'
     }
     $stage = 'sync the Gitee tag'
@@ -153,13 +153,19 @@ try {
     foreach ($file in $files) {
         if ($release.assets.name -cnotcontains $file) {
             if (!$release.prerelease) { throw "Incomplete stable release: $file. Inspect manually." }
-            $form = @{ access_token = $env:GITEE_TOKEN; file = Get-Item -LiteralPath $paths[$file] }
+            $form = [ordered]@{ access_token = $env:GITEE_TOKEN; file = Get-Item -LiteralPath $paths[$file] }
             $stage = "upload $file to Gitee"
-            Invoke-RestMethod -Uri "$api/releases/$id/attach_files" -Method Post -Form $form -TimeoutSec 240 -MaximumRedirection 0 | Out-Null
+            try {
+                Invoke-RestMethod -Uri "$api/releases/$id/attach_files" -Method Post -Form $form -TimeoutSec 900 -MaximumRedirection 0 | Out-Null
+            } catch {
+                # A lost response does not mean the upload failed. Never duplicate a named asset.
+                $remote = Get-PublicRelease
+                if ($remote.id -ne $id -or $remote.assets.name -cnotcontains $file) { throw }
+            }
         }
         $stage = "confirm the public Gitee download for $file"
         $download = Join-Path $folder "check-$file"
-        Invoke-WebRequest -Uri "https://gitee.com/$mirror/releases/download/$Tag/$file" -OutFile $download -TimeoutSec 240 -MaximumRetryCount 2
+        Invoke-WebRequest -Uri "https://gitee.com/$mirror/releases/download/$Tag/$file" -OutFile $download -TimeoutSec 480 -MaximumRetryCount 1
         Confirm-File $download $assets[$file]
         Write-Host "Verified anonymous Gitee download: $file"
     }
