@@ -4,7 +4,6 @@ Windows x64 | Installer and portable editions
 Get started
 Installer: run the Setup executable and choose the installation folder and optional shortcuts.
 Portable: extract the entire ZIP. Start XgpSaveAssistant.exe in the root folder. Keep App intact.
-Coming from 1.0.x? The release numbering has changed. Exit the old version, copy Backups to a safe location, then download and install or extract 0.2.2 manually. Preserve the original backup structure if moving folders. Do not overwrite backups.
 
 Find a save
 1. Save once in the Xbox PC game. Wait for sync, then exit the game and Xbox app.
@@ -36,5 +35,6 @@ If rollback was incomplete, do not start the game or delete recovery files. Copy
 
 Files and updates
 Automatic backups are stored in Backups under the app root. Verification settings and history stay in %LOCALAPPDATA%\XgpSaveAssistant.
-Check for updates in More. Never run multiple versions together. Share only the original release packages.
+When an update is available at startup, the bottom-right card shows the version and release notes. Choose Download now or Remind me later. Use More to check manually or restart and install a downloaded update.
+Never run multiple versions together. Share only the original release packages.
 Releases: https://github.com/EarlyQC/XgpSaveAssistant/releases

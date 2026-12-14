@@ -59,6 +59,7 @@ internal sealed class UpdateService
 		if (string.IsNullOrWhiteSpace(tag)) return null;
 		tag = Uri.UnescapeDataString(tag);
 		var version = ParseVersion(tag);
+		var notes = ReleaseNotes.FromGitHubPage(await response.Content.ReadAsStringAsync(cancellationToken));
 		// GitHub renders release assets through a separate endpoint. The normal
 		// release page may contain no download links when the API is rate-limited.
 		using var assetsResponse = await Http.GetAsync(
@@ -70,7 +71,7 @@ internal sealed class UpdateService
 		var assetUrl = ExtractSetupAssetUrl(assetsHtml, tag);
 		return new AppUpdateInfo(version, version.ToString(3), assetUrl,
 			$"https://github.com/EarlyQC/XgpSaveAssistant/releases/tag/{Uri.EscapeDataString(tag)}", null,
-			"发现新版本，可以直接下载并更新。 ");
+			notes);
 	}
 
 	private static string ExtractSetupAssetUrl(string html, string tag)
@@ -201,14 +202,14 @@ internal sealed class UpdateService
 		var asset = root.GetProperty("assets").EnumerateArray()
 			.FirstOrDefault(item => IsInstallerAsset(item.GetProperty("name").GetString()));
 		if (asset.ValueKind == JsonValueKind.Undefined)
-			return new AppUpdateInfo(version, tag, string.Empty, root.GetProperty("html_url").GetString(), null, root.GetProperty("body").GetString());
+			return new AppUpdateInfo(version, tag, string.Empty, root.GetProperty("html_url").GetString(), null, ReadOptionalString(root, "body"));
 		return new AppUpdateInfo(
 			version,
 			tag,
 			asset.GetProperty("browser_download_url").GetString() ?? string.Empty,
 			root.GetProperty("html_url").GetString(),
 			ReadOptionalString(asset, "digest")?.Replace("sha256:", string.Empty, StringComparison.OrdinalIgnoreCase),
-			root.GetProperty("body").GetString());
+			ReadOptionalString(root, "body"));
 	}
 
 	private static AppUpdateInfo? ParseSimpleFeed(JsonElement root)

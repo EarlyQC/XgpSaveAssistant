@@ -540,6 +540,46 @@
                             </Grid>
                         </Grid>
                 </Grid>
+                <Border x:Name="UpdateCard" Visibility="Collapsed" Canvas.ZIndex="4"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16,8,16,14"
+                        Width="392" MaxHeight="330" Padding="18,16" CornerRadius="12"
+                        Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                        BorderBrush="{ThemeResource TransferHelper}" BorderThickness="1">
+                    <Grid RowSpacing="12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <Border Width="40" Height="40" Background="{ThemeResource TransferMuted}" CornerRadius="10">
+                                <FontIcon Glyph="&#xE896;" FontSize="18" Foreground="{ThemeResource TransferAccent}"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock x:Name="UpdateTitle" FontWeight="SemiBold" FontSize="16" AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="UpdateCurrentVersion" Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <Button Grid.Column="2" x:Name="UpdateClose" Style="{StaticResource SubtleButtonStyle}"
+                                    Width="30" Height="30" Padding="0" VerticalAlignment="Top" Click="DeferUpdate_Click">
+                                <FontIcon Glyph="&#xE711;" FontSize="11"/>
+                            </Button>
+                        </Grid>
+                        <Grid Grid.Row="1" RowSpacing="6">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                            <TextBlock x:Name="UpdateChangesLabel" FontWeight="SemiBold" Foreground="{ThemeResource TransferAccent}"/>
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                                <TextBlock x:Name="UpdateChanges" TextWrapping="Wrap" IsTextSelectionEnabled="True" Margin="0,0,12,0" FontSize="13"/>
+                            </ScrollViewer>
+                        </Grid>
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                            <Button x:Name="UpdateLater" Style="{StaticResource RoundButtonStyle}" Click="DeferUpdate_Click"/>
+                            <Button x:Name="UpdateDownload" Style="{StaticResource RoundAccentButtonStyle}" Click="UpdateAction_Click"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
                 <Border x:Name="NotificationToast" Visibility="Collapsed" Canvas.ZIndex="5" HorizontalAlignment="Center" VerticalAlignment="Bottom"
                         Background="{ThemeResource TransferMuted}" BorderBrush="{ThemeResource TransferHelper}" BorderThickness="1"
                         CornerRadius="7" Padding="14,6,7,6" MaxWidth="564" Margin="16,0,16,14">

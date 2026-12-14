@@ -136,6 +136,30 @@ public sealed partial class MainWindow
 		MessageDetailsButton.Foreground = ToastIcon.Foreground = ToastText.Foreground = Color(success ? "Accent" : "Text");
 	}
 
+	private void ShowUpdateCard(AppUpdateInfo update)
+	{
+		UpdateTitle.Text = L($"发现新版本 {update.VersionText}", $"Update available: {update.VersionText}");
+		var current = UpdateService.CurrentVersion.ToString(3);
+		UpdateCurrentVersion.Text = L($"当前版本 {current}", $"Current version: {current}");
+		UpdateChangesLabel.Text = L("本次更新", "What’s new");
+		UpdateChanges.Text = ReleaseNotes.ForDisplay(update.Notes) ??
+			L("此版本暂未提供更新说明。", "No release notes are available for this version.");
+		UpdateLater.Content = L("稍后提醒", "Remind me later");
+		UpdateDownload.Content = L("立即下载", "Download now");
+		AutomationProperties.SetName(UpdateClose, AppLanguage.T("Dismiss notification"));
+		ToolTipService.SetToolTip(UpdateClose, AppLanguage.T("Dismiss notification"));
+		UpdateCard.Visibility = Visibility.Visible;
+		PositionNotice();
+	}
+
+	private void DeferUpdate_Click(object sender, RoutedEventArgs e) => HideUpdateCard();
+
+	private void HideUpdateCard()
+	{
+		UpdateCard.Visibility = Visibility.Collapsed;
+		PositionNotice();
+	}
+
 	private void PositionNotice()
 	{
 		if (NotificationToast == null) return;
@@ -146,6 +170,8 @@ public sealed partial class MainWindow
 		if (ReferenceEquals(selected, ReplaceTab) && RecentPanel.ActualWidth > 0 &&
 			(RightPane.ActualWidth - NotificationToast.ActualWidth) / 2 < RecentPanel.ActualWidth + 32)
 			offset = Math.Max(offset, RecentPanel.ActualHeight + 24);
+		if (UpdateCard?.Visibility == Visibility.Visible)
+			offset = Math.Max(offset, UpdateCard.ActualHeight + 24);
 		NotificationToast.Margin = new Thickness(16, 0, 16, offset);
 	}
 

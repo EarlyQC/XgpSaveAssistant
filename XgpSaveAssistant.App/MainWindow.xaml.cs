@@ -47,7 +47,9 @@ public sealed partial class MainWindow : Window
 	private UserItem? _selectedUser;
 	private bool _supportsBatch;
 	private bool _supportsExport;
-	private bool _checkingForUpdates;
+	private bool _startupStarted;
+	private CancellationTokenSource? _updateCheck;
+	private bool CheckingForUpdates => _updateCheck != null;
 	private bool _windowClosed;
 	private bool _updateFailed;
 	private AppUpdateInfo? _availableUpdate;
@@ -67,6 +69,7 @@ public sealed partial class MainWindow : Window
 		ReviewPane.SizeChanged += (_, _) => PositionNotice();
 		RecentPanel.SizeChanged += (_, _) => PositionNotice();
 		NotificationToast.SizeChanged += (_, _) => PositionNotice();
+		UpdateCard.SizeChanged += (_, _) => PositionNotice();
 		RightPane.SizeChanged += (_, _) => PositionNotice();
 		RestoreButton.SizeChanged += (_, _) => PositionNotice();
 		_sources = new GameSaveSourceResolver(new WgsGameSaveSource(_repository));
@@ -212,6 +215,8 @@ public sealed partial class MainWindow : Window
 
 	private async void RootGrid_Loaded(object sender, RoutedEventArgs e)
 	{
+		if (_startupStarted || _windowClosed) return;
+		_startupStarted = true;
 		TitleSurface.XamlRoot.Changed += TitleRootChanged;
 		QueueTitleLayout();
 		if (Environment.GetEnvironmentVariable("XGP_SAVE_ASSISTANT_CLIENT_DEMO") == "1")
@@ -219,8 +224,8 @@ public sealed partial class MainWindow : Window
 			LoadDemoState();
 			return;
 		}
-		await RefreshGamesAsync();
 		_ = CheckForUpdatesAsync(showLatest: false);
+		await RefreshGamesAsync();
 	}
 
 	private void OpenInstructions_Click(object sender, RoutedEventArgs e)
@@ -292,12 +297,13 @@ public sealed partial class MainWindow : Window
 	{
 		// A startup scan can still be loading the selected game. It must not suppress
 		// the update check, or let a late network response unlock the workspace.
-		if (_checkingForUpdates || _updateDownloadCancellation != null || _windowClosed) return;
-		_checkingForUpdates = true;
+		if (CheckingForUpdates || _updateDownloadCancellation != null || _windowClosed) return;
+		using var check = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+		_updateCheck = check;
 		RefreshUpdateMenu();
 		try
 		{
-			var release = await _updateService.CheckAsync();
+			var release = await _updateService.CheckAsync(check.Token);
 			if (_windowClosed) return;
 			var current = UpdateService.CurrentVersion;
 			var update = release != null && ReleaseVersionPolicy.IsUpgrade(current, release.Version) ? release : null;
@@ -307,6 +313,10 @@ public sealed partial class MainWindow : Window
 				_updateFailed = false;
 			}
 			_availableUpdate = update;
+			if (string.IsNullOrWhiteSpace(update?.DownloadUrl))
+				HideUpdateCard();
+			else if (!showLatest || UpdateCard.Visibility == Visibility.Visible)
+				ShowUpdateCard(update);
 			if (!showLatest) return;
 			ResolveNotice(NoticeTask.CheckUpdate);
 			if (update == null)
@@ -315,7 +325,7 @@ public sealed partial class MainWindow : Window
 				ShowWarning(AppLanguage.C("发现新版本"), new(AppLanguage.C("当前没有可用的更新安装包"),
 					L("当前版本可继续使用。", "You can continue using this version."),
 					L("稍后在“更多”中重新检查更新。", "Check again later from More.")), NoticeTask.CheckUpdate);
-			else
+			else if (UpdateCard.Visibility != Visibility.Visible)
 				ShowSuccess(AppLanguage.C("发现新版本"), L($"可在“更多”中更新至 {update.VersionText}", $"Update to {update.VersionText} in More"));
 		}
 		catch (Exception ex)
@@ -324,7 +334,7 @@ public sealed partial class MainWindow : Window
 		}
 		finally
 		{
-			_checkingForUpdates = false;
+			_updateCheck = null;
 			if (!_windowClosed) RefreshUpdateMenu();
 		}
 	}
@@ -335,13 +345,14 @@ public sealed partial class MainWindow : Window
 		var available = !string.IsNullOrWhiteSpace(_availableUpdate?.DownloadUrl);
 		UpdateDot.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
 		UpdateActionMenuItem.Visibility = _availableUpdate == null ? Visibility.Collapsed : Visibility.Visible;
-		UpdateActionMenuItem.IsEnabled = available && !_checkingForUpdates && _updateDownloadCancellation == null;
+		UpdateActionMenuItem.IsEnabled = available && !CheckingForUpdates && _updateDownloadCancellation == null;
+		UpdateDownload.IsEnabled = !_busy && UpdateActionMenuItem.IsEnabled;
 		UpdateActionMenuItem.Text = !available ? L($"{version} 暂无安装包", $"No installer for {version}") :
 			_downloadedInstallerPath != null ? L($"重启并安装 {version}", $"Restart and install {version}") :
 			_updateFailed ? L($"重新下载 {version}", $"Retry download {version}") :
 			L($"下载更新 {version}", $"Download update {version}");
-		CheckUpdatesMenuItem.IsEnabled = !_checkingForUpdates && _updateDownloadCancellation == null;
-		CheckUpdatesMenuItem.Text = _checkingForUpdates ? L("正在检查更新…", "Checking for updates…") : AppLanguage.T("Check for updates");
+		CheckUpdatesMenuItem.IsEnabled = !CheckingForUpdates && _updateDownloadCancellation == null;
+		CheckUpdatesMenuItem.Text = CheckingForUpdates ? L("正在检查更新…", "Checking for updates…") : AppLanguage.T("Check for updates");
 		var label = AppLanguage.T("More");
 		if (available) label += L($" · 可更新至 {version}", $" · Update to {version}");
 		ToolTipService.SetToolTip(MoreButton, label);
@@ -350,8 +361,9 @@ public sealed partial class MainWindow : Window
 
 	private async void UpdateAction_Click(object sender, RoutedEventArgs e)
 	{
-		if (_availableUpdate is not { } update || _busy || _checkingForUpdates ||
+		if (_availableUpdate is not { } update || _busy || CheckingForUpdates || _windowClosed || _updateDownloadCancellation != null ||
 			string.IsNullOrWhiteSpace(update.DownloadUrl) || !ReleaseVersionPolicy.IsUpgrade(UpdateService.CurrentVersion, update.Version)) return;
+		HideUpdateCard();
 		if (_downloadedInstallerPath is string installer)
 		{
 			try
@@ -408,6 +420,7 @@ public sealed partial class MainWindow : Window
 	private void MainWindow_Closed(object sender, WindowEventArgs args)
 	{
 		_windowClosed = true;
+		_updateCheck?.Cancel();
 		if (TitleSurface.XamlRoot != null) TitleSurface.XamlRoot.Changed -= TitleRootChanged;
 		_updateDownloadCancellation?.Cancel();
 		AppLanguage.Changed -= AppLanguage_Changed;
@@ -665,6 +678,8 @@ public sealed partial class MainWindow : Window
 		ToolTipService.SetToolTip(ToastDismiss, AppLanguage.T("Dismiss notification"));
 		RefreshButton.SetValue(ToolTipService.ToolTipProperty, AppLanguage.T("Rescan games"));
 		RefreshUpdateMenu();
+		if (UpdateCard.Visibility == Visibility.Visible && _availableUpdate is { } update)
+			ShowUpdateCard(update);
 		InstructionsMenuItem.Text = AppLanguage.T("Instructions");
 		LanguageMenuItem.Text = AppLanguage.T("Language");
 		ChineseLanguageMenuItem.Text = AppLanguage.IsChinese ? "简体中文 ✓" : "简体中文";
@@ -1219,6 +1234,7 @@ public sealed partial class MainWindow : Window
 		FolderLink.IsEnabled = !busy && _context != null;
 		WorkspaceTabs.IsEnabled = !busy;
 		MoreButton.IsEnabled = !busy;
+		UpdateDownload.IsEnabled = !busy && UpdateActionMenuItem.IsEnabled;
 		MessageDetailsButton.IsEnabled = RiskDetailsButton.IsEnabled = !busy;
 		ClearSourceButton.IsEnabled = !busy;
 		BrowseFolderButton.IsEnabled = !busy && _context != null && _supportsBatch;
