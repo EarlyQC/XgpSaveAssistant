@@ -8,20 +8,37 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+$stage = 'check the workflow configuration'
+trap {
+    # Public annotations must not contain response bodies, credentials or redirect URLs.
+    $status = [int]$_.Exception.Response.StatusCode
+    $detail = if ($status) { "HTTP $status" } else { $_.Exception.GetType().Name }
+    if ($env:GITHUB_ACTIONS -eq 'true') {
+        Write-Host "::error::Could not $stage ($detail, line $($_.InvocationInfo.ScriptLineNumber))."
+    }
+    throw "Could not $stage ($detail)."
+}
 $root = Split-Path -Parent $PSScriptRoot
 $project = [xml](Get-Content -LiteralPath (Join-Path $root 'XgpSaveAssistant.App/XgpSaveAssistant.App.csproj') -Raw)
 $mirror = $project.Project.PropertyGroup.GiteeRepository
 if ($mirror -cne 'qc0109/XgpSaveAssistant') { throw 'Unapproved Gitee destination.' }
 $api = "https://gitee.com/api/v5/repos/$mirror"
 $github = 'EarlyQC/XgpSaveAssistant'
-if ($Publish -and ($VerifyLocalDirectory -or !$env:GITEE_TOKEN -or $env:GITHUB_REPOSITORY -cne $github -or $env:GITHUB_ACTIONS -ne 'true')) {
+if ($Publish -and ($VerifyLocalDirectory -or $env:GITHUB_REPOSITORY -cne $github -or $env:GITHUB_ACTIONS -ne 'true')) {
     throw 'Publish only from the official GitHub Actions workflow with GITEE_TOKEN configured.'
+}
+if ($Publish -and [string]::IsNullOrWhiteSpace($env:GITEE_TOKEN)) {
+    $stage = 'read the GITEE_TOKEN repository secret'
+    throw 'GITEE_TOKEN is not configured.'
 }
 
 function Get-PublicRelease {
     $reply = Invoke-WebRequest -Uri "$api/releases/tags/$Tag" -SkipHttpErrorCheck -TimeoutSec 25
     if ($reply.StatusCode -eq 404) { return $null }
-    if ($reply.StatusCode -ne 200) { throw "Gitee lookup failed: $($reply.StatusCode)" }
+    if ($reply.StatusCode -ne 200) {
+        $script:stage = "read the Gitee release (HTTP $([int]$reply.StatusCode))"
+        throw 'Gitee lookup failed.'
+    }
     $release = $reply.Content | ConvertFrom-Json
     if ($null -ne $release -and ($release.tag_name -cne $Tag -or [long]$release.id -le 0)) {
         throw 'Unexpected Gitee release.'
@@ -73,15 +90,15 @@ function Set-Release([long]$Id, [bool]$Preview) {
     } else {
         $body.target_commitish = $commit
     }
-    try {
-        Invoke-RestMethod -Uri $url -Method $method -Body ($body | ConvertTo-Json -Compress) -ContentType 'application/json; charset=utf-8' -MaximumRedirection 0 -TimeoutSec 45
-    } catch { throw "Failed to $method the Gitee release. Check repository permissions." }
+    Invoke-RestMethod -Uri $url -Method $method -Body ($body | ConvertTo-Json -Compress) -ContentType 'application/json; charset=utf-8' -MaximumRedirection 0 -TimeoutSec 45
 }
 
+$stage = 'read the GitHub release'
 $source = Invoke-RestMethod -Uri "https://api.github.com/repos/$github/releases/tags/$Tag" -TimeoutSec 25
 if ($source.draft -or $source.prerelease -or $source.tag_name -cne $Tag -or !$source.name) {
     throw 'Expected a published stable GitHub release.'
 }
+$stage = 'resolve the published Git tag'
 $commit = git -C $root rev-parse --verify "refs/tags/$Tag^{commit}"
 if ($LASTEXITCODE -or $commit -notmatch '^[a-f0-9]{40}$') { throw 'Fetch the published tag first.' }
 $version = $Tag.Substring(1)
@@ -92,6 +109,7 @@ $folder = Join-Path ([IO.Path]::GetTempPath()) ("xgp-release-" + [guid]::NewGuid
 New-Item -ItemType Directory -Path $folder | Out-Null
 try {
     foreach ($file in $files) {
+        $stage = "check GitHub metadata for $file"
         $matchesForFile = @($source.assets | Where-Object { $_.name -ceq $file })
         if ($matchesForFile.Count -ne 1) { throw "Missing or ambiguous GitHub asset: $file" }
         $asset = $matchesForFile[0]
@@ -103,6 +121,7 @@ try {
             throw "GitHub release notes must contain the SHA-256 and exact filename for $file."
         }
 
+        $stage = "download and verify $file from GitHub"
         if ($VerifyLocalDirectory) {
             $path = Join-Path $VerifyLocalDirectory $file
         } else {
@@ -115,6 +134,7 @@ try {
         Write-Host "Verified GitHub: $file ($($asset.size) bytes)"
     }
 
+    $stage = 'read the Gitee release'
     $release = Get-PublicRelease
     if (!$Publish) {
         Write-Host "Read-only check: $mirror $Tag, release exists: $($null -ne $release). No uploads."
@@ -124,7 +144,9 @@ try {
     if ($null -ne $release -and $release.body.ReplaceLineEndings() -cne $source.body.ReplaceLineEndings()) {
         throw 'Existing Gitee release notes differ; refusing to overwrite.'
     }
+    $stage = 'sync the Gitee tag'
     Sync-Tag
+    $stage = 'create a Gitee prerelease'
     if ($null -eq $release) { $release = Set-Release 0 $true }
     $id = [long]$release.id
     if ($id -le 0 -or $release.tag_name -cne $Tag) { throw 'Unexpected release ID or tag.' }
@@ -132,15 +154,16 @@ try {
         if ($release.assets.name -cnotcontains $file) {
             if (!$release.prerelease) { throw "Incomplete stable release: $file. Inspect manually." }
             $form = @{ access_token = $env:GITEE_TOKEN; file = Get-Item -LiteralPath $paths[$file] }
-            try {
-                Invoke-RestMethod -Uri "$api/releases/$id/attach_files" -Method Post -Form $form -TimeoutSec 240 -MaximumRedirection 0 | Out-Null
-            } catch { throw "Upload failed for $file. Check permissions and available quota." }
+            $stage = "upload $file to Gitee"
+            Invoke-RestMethod -Uri "$api/releases/$id/attach_files" -Method Post -Form $form -TimeoutSec 240 -MaximumRedirection 0 | Out-Null
         }
+        $stage = "confirm the public Gitee download for $file"
         $download = Join-Path $folder "check-$file"
         Invoke-WebRequest -Uri "https://gitee.com/$mirror/releases/download/$Tag/$file" -OutFile $download -TimeoutSec 240 -MaximumRetryCount 2
         Confirm-File $download $assets[$file]
         Write-Host "Verified anonymous Gitee download: $file"
     }
+    $stage = 'publish and verify the Gitee release'
     if ($release.prerelease) { Set-Release $id $false | Out-Null }
     $published = Get-PublicRelease
     if ($published.id -ne $id -or $published.prerelease -or ($files | Where-Object { $published.assets.name -cnotcontains $_ })) {
